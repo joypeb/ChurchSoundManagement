@@ -1,0 +1,356 @@
+<!doctype html>
+<html lang="ko">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>예배당 공간 편집기</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      margin: 0;
+      background: #f3f5f9;
+      color: #202c40;
+      font:
+        15px/1.5 system-ui,
+        sans-serif;
+      --purple: #5643cc;
+    }
+    header,
+    nav,
+    .row {
+      display: flex;
+      gap: 10px;
+      align-items: center;
+      flex-wrap: wrap;
+    }
+    header {
+      background: white;
+      padding: 15px 3%;
+      border-bottom: 1px solid #dce1ec;
+    }
+    strong {
+      font-size: 19px;
+      letter-spacing: -0.7px;
+      margin-right: auto;
+    }
+    .logo {
+      background: var(--purple);
+      color: white;
+      border-radius: 11px;
+      padding: 6px;
+      display: flex;
+    }
+    button,
+    input,
+    select {
+      font: inherit;
+      color: inherit;
+      border: 1px solid #d6dce7;
+      border-radius: 9px;
+      background: white;
+      padding: 9px 12px;
+      min-height: 44px;
+    }
+    button {
+      cursor: pointer;
+      font-weight: 600;
+    }
+    button:hover {
+      border-color: var(--purple);
+      color: var(--purple);
+    }
+    .primary,
+    .primary:hover {
+      background: var(--purple);
+      color: white;
+    }
+    main {
+      max-width: 1440px;
+      margin: auto;
+      padding: 20px 3%;
+      display: grid;
+      grid-template-columns: 1fr 270px;
+      gap: 18px;
+    }
+    section,
+    aside,
+    dialog {
+      border: 1px solid #dde3ec;
+      border-radius: 16px;
+      background: white;
+      min-width: 0;
+    }
+    section {
+      overflow: hidden;
+    }
+    nav {
+      padding: 14px;
+      gap: 6px;
+      border-bottom: 1px solid #e1e6ef;
+    }
+    nav button {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      padding: 7px 10px;
+      font-size: 14px;
+    }
+    nav i {
+      width: 11px;
+      height: 11px;
+      background: var(--color);
+      border-radius: 3px;
+    }
+    nav button:before {
+      content: '+';
+      color: #68778b;
+    }
+    #surface {
+      background: #e8edf4;
+      padding: 10px;
+    }
+    #plan {
+      display: block;
+      width: 100%;
+      height: clamp(420px, 65vh, 850px);
+      touch-action: none;
+      user-select: none;
+    }
+    .item {
+      cursor: grab;
+      outline: none;
+    }
+    .item:focus-visible .ring,
+    .item:hover .ring,
+    .active .ring {
+      stroke: #4936eb;
+      stroke-width: 0.065;
+      stroke-dasharray: 0.17 0.09;
+    }
+    aside {
+      align-self: start;
+      padding: 20px;
+    }
+    h2 {
+      font-size: 18px;
+      margin: 0 0 14px;
+    }
+    label,
+    small,
+    footer {
+      color: #5e6d83;
+      font-size: 13px;
+    }
+    input,
+    select {
+      display: block;
+      width: 100%;
+      margin: 5px 0 12px;
+      color: #202c40;
+    }
+    .row label {
+      flex: 1;
+      min-width: 70px;
+    }
+    hr {
+      border: 0;
+      border-top: 1px solid #e4e8f0;
+      margin: 18px 0;
+    }
+    footer {
+      padding: 12px 18px;
+    }
+    #remove,
+    #removeVertex {
+      color: #b53149;
+    }
+    #message {
+      color: var(--purple);
+      display: block;
+      padding-top: 8px;
+    }
+    dialog {
+      width: min(380px, 94%);
+      padding: 24px;
+    }
+    dialog::backdrop {
+      background: #19254460;
+    }
+    @media (max-width: 950px) {
+      main {
+        grid-template-columns: 1fr;
+        gap: 10px;
+      }
+      #plan {
+        height: 55vh;
+      }
+      aside {
+        padding: 15px;
+      }
+      #props {
+        display: flex;
+        align-items: center;
+        gap: 14px;
+        flex-wrap: wrap;
+      }
+      #props[hidden] {
+        display: none;
+      }
+      #props .row {
+        flex: 1;
+        min-width: 165px;
+      }
+      hr {
+        margin: 10px 0;
+      }
+    }
+    @media (max-width: 600px) {
+      strong {
+        width: 75%;
+      }
+      main {
+        padding: 10px;
+      }
+      nav button {
+        font-size: 13px;
+        padding: 6px;
+      }
+      #plan {
+        height: 45vh;
+      }
+    }
+    [hidden] {
+      display: none !important;
+    }
+    [data-action] {
+      cursor: grab;
+    }
+    [data-action]:hover circle {
+      stroke: #00cba1;
+    }
+    #snap {
+      width: 19px;
+      min-height: 20px;
+      margin: 0;
+      accent-color: var(--purple);
+    }
+    #outline {
+      background: #edeaff;
+      color: #4536ba;
+    }
+    #editRoom {
+      width: 100%;
+      margin-top: 10px;
+    }
+    footer {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+  </style>
+  <header>
+    <span class="logo"
+      ><svg
+        width="26"
+        height="26"
+        viewBox="0 0 26 26"
+        stroke="currentColor"
+        stroke-width="2.5"
+        stroke-linecap="round"
+      >
+        <path d="M3 11v4M8 6v14M13 2v22M18 8v10M23 11v4" /></svg
+    ></span>
+    <strong>예배당 공간 편집기</strong>
+    <button id="create">새 공간</button><button id="load">불러오기</button
+    ><button id="save" class="primary">배치 저장 ↓</button>
+    <input id="file" type="file" accept=".json" hidden style="display: none" />
+  </header>
+  <main>
+    <section>
+      <nav aria-label="배치 추가"></nav>
+      <div id="surface">
+        <svg id="plan" xmlns="http://www.w3.org/2000/svg" aria-label="예배당 평면도">
+          <defs>
+            <pattern id="grid" width="1" height="1" patternUnits="userSpaceOnUse">
+              <path d="M0 1V0H1" stroke="#dce2eb" fill="none" stroke-width=".04" />
+            </pattern>
+            <pattern id="seats" width=".72" height=".95" patternUnits="userSpaceOnUse">
+              <rect x=".09" y=".13" width=".54" height=".57" rx=".12" fill="#8b9cb3" />
+              <rect x=".06" y=".56" width=".6" height=".18" rx=".07" fill="#516783" />
+            </pattern>
+            <pattern id="wood" width="2" height=".36" patternUnits="userSpaceOnUse">
+              <rect width="2" height=".36" fill="#f4dbb8" />
+              <path d="M0 .36V0H2" stroke="#c8975b" stroke-width=".02" fill="none" />
+            </pattern>
+          </defs>
+          <g id="drawing">
+            <g id="floor"></g>
+            <g id="items"></g>
+            <g id="overlay"></g>
+          </g>
+        </svg>
+      </div>
+      <footer>
+        1칸 = 1 m · 방향키 10 cm · ↻ 회전 시 90° 간격으로 자동 맞춤 (±5°)<label class="row"
+          ><input id="snap" type="checkbox" checked />좌우 대칭 맞춤</label
+        >
+      </footer>
+    </section>
+    <aside>
+      <small>공간 정보</small>
+      <h2 id="title"></h2>
+      <small id="size"></small><button id="editRoom">공간 크기 · 모양 편집</button>
+      <div id="space" hidden>
+        <div class="row">
+          <label>폭 (m)<input id="width" type="number" step="any" /></label
+          ><label>깊이 (m)<input id="depth" type="number" step="any" /></label>
+        </div>
+        <button id="outline">벽 모양 편집</button> <button id="reset">직사각형</button>
+        <button id="removeVertex" hidden>선택한 꼭짓점 삭제</button>
+        <p id="hint"></p>
+      </div>
+      <hr />
+      <label>배치 목록<select id="list"></select></label>
+      <div id="props">
+        <div class="row">
+          <label>가로 위치 (m)<input type="number" id="x" step="any" /></label
+          ><label>세로 위치 (m)<input type="number" id="y" step="any" /></label>
+        </div>
+        <div class="row" id="dimensions">
+          <label>폭 (m)<input type="number" id="w" step="any" /></label
+          ><label>깊이 (m)<input type="number" id="h" step="any" /></label>
+        </div>
+        <label>각도 (°)<input id="angle" type="number" step="any" /></label>
+        <div class="row"><button id="rotate">↻ 90° 회전</button><button id="remove">삭제</button></div>
+      </div>
+      <hr />
+      <small
+        >좌표는 공간 외곽 왼쪽 위 기준입니다. 스피커 부채꼴은 정면 방향을 나타내며 실제 음압이나 방사
+        범위를 예측하지 않습니다.</small
+      >
+      <small id="message" role="status"></small>
+    </aside>
+  </main>
+  <dialog id="dialog">
+    <form id="form">
+      <h2>새 공간 만들기</h2>
+      <label>공간 이름<input name="name" required value="새 예배당" /></label>
+      <div class="row">
+        <label
+          >폭 (m)<input name="width" type="number" required min="3" max="100" step="any" value="18"
+        /></label>
+        <label
+          >깊이 (m)<input name="depth" type="number" required min="3" max="100" step="any" value="14"
+        /></label>
+      </div>
+      <p>현재 배치를 교체합니다. 필요한 배치는 먼저 저장하세요.</p>
+      <div class="row">
+        <button type="button" id="cancel">취소</button><button class="primary">만들기</button>
+      </div>
+    </form>
+  </dialog>
+  <script type="module" src="./dist/editor.js"></script>
+</html>

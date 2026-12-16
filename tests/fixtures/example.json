@@ -1,0 +1,17 @@
+{
+  "name": "본당 · 예시",
+  "width": 18,
+  "depth": 14,
+  "items": [
+    {"type":"stage","x":9,"y":2,"w":12,"h":3,"angle":0},
+    {"type":"seats","x":5,"y":9,"w":5.8,"h":7.6,"angle":0},
+    {"type":"seats","x":13,"y":9,"w":5.8,"h":7.6,"angle":0},
+    {"type":"main","x":2,"y":3,"w":0.9,"h":1,"angle":0},
+    {"type":"main","x":16,"y":3,"w":0.9,"h":1,"angle":0},
+    {"type":"monitor","x":6,"y":2.8,"w":1,"h":0.75,"angle":180},
+    {"type":"monitor","x":12,"y":2.8,"w":1,"h":0.75,"angle":180},
+    {"type":"sub","x":4,"y":4.2,"w":1.2,"h":1,"angle":0},
+    {"type":"sub","x":14,"y":4.2,"w":1.2,"h":1,"angle":0},
+    {"type":"mic","x":9,"y":9,"w":0.8,"h":0.8,"angle":0}
+  ]
+}
