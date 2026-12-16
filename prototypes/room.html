@@ -1,0 +1,472 @@
+<!doctype html>
+<html lang="ko">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>예배당 공간 편집기</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#f3f5f9;color:#202c40;font:15px/1.5 system-ui,sans-serif;--purple:#5643cc}
+header,nav,.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+header{background:white;padding:15px 3%;border-bottom:1px solid #dce1ec}
+strong{font-size:19px;letter-spacing:-.7px;margin-right:auto}
+.logo{background:var(--purple);color:white;border-radius:11px;padding:6px;display:flex}
+button,input,select{font:inherit;color:inherit;border:1px solid #d6dce7;border-radius:9px;background:white;padding:9px 12px;min-height:44px}
+button{cursor:pointer;font-weight:600}
+button:hover{border-color:var(--purple);color:var(--purple)}
+.primary,.primary:hover{background:var(--purple);color:white}
+main{max-width:1440px;margin:auto;padding:20px 3%;display:grid;grid-template-columns:1fr 270px;gap:18px}
+section,aside,dialog{border:1px solid #dde3ec;border-radius:16px;background:white;min-width:0}
+section{overflow:hidden}
+nav{padding:14px;gap:6px;border-bottom:1px solid #e1e6ef}
+nav button{display:flex;align-items:center;gap:7px;padding:7px 10px;font-size:14px}
+nav i{width:11px;height:11px;background:var(--color);border-radius:3px}
+nav button:before{content:'+';color:#68778b}
+#surface{background:#e8edf4;padding:10px}
+#plan{display:block;width:100%;height:clamp(420px,65vh,850px);touch-action:none;user-select:none}
+.item{cursor:grab;outline:none}
+.item:focus-visible .ring,.item:hover .ring,.active .ring{stroke:#4936eb;stroke-width:.065;stroke-dasharray:.17 .09}
+aside{align-self:start;padding:20px}
+h2{font-size:18px;margin:0 0 14px}
+label,small,footer{color:#5e6d83;font-size:13px}
+input,select{display:block;width:100%;margin:5px 0 12px;color:#202c40}
+.row label{flex:1;min-width:70px}
+hr{border:0;border-top:1px solid #e4e8f0;margin:18px 0}
+footer{padding:12px 18px}
+#remove,#removeVertex{color:#b53149}
+#message{color:var(--purple);display:block;padding-top:8px}
+dialog{width:min(380px,94%);padding:24px}
+dialog::backdrop{background:#19254460}
+@media(max-width:950px){main{grid-template-columns:1fr;gap:10px}#plan{height:55vh}aside{padding:15px}#props{display:flex;align-items:center;gap:14px;flex-wrap:wrap}#props[hidden]{display:none}#props .row{flex:1;min-width:165px}hr{margin:10px 0}}
+@media(max-width:600px){strong{width:75%}main{padding:10px}nav button{font-size:13px;padding:6px}#plan{height:45vh}}
+[hidden]{display:none!important}
+[data-action]{cursor:grab}
+[data-action]:hover circle{stroke:#00cba1}
+#snap{width:19px;min-height:20px;margin:0;accent-color:var(--purple)}
+#outline{background:#edeaff;color:#4536ba}
+#editRoom{width:100%;margin-top:10px}
+footer{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
+</style>
+<header>
+<span class="logo"><svg width="26" height="26" viewBox="0 0 26 26" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M3 11v4M8 6v14M13 2v22M18 8v10M23 11v4"/></svg></span>
+<strong>예배당 공간 편집기</strong>
+<button id="create">새 공간</button><button id="load">불러오기</button><button id="save" class="primary">배치 저장 ↓</button>
+<input id="file" type="file" accept=".json" hidden style="display:none">
+</header>
+<main>
+<section>
+<nav aria-label="배치 추가"></nav>
+<div id="surface"><svg id="plan" xmlns="http://www.w3.org/2000/svg" aria-label="예배당 평면도">
+<defs>
+<pattern id="grid" width="1" height="1" patternUnits="userSpaceOnUse"><path d="M0 1V0H1" stroke="#dce2eb" fill="none" stroke-width=".04"/></pattern>
+<pattern id="seats" width=".72" height=".95" patternUnits="userSpaceOnUse"><rect x=".09" y=".13" width=".54" height=".57" rx=".12" fill="#8b9cb3"/><rect x=".06" y=".56" width=".6" height=".18" rx=".07" fill="#516783"/></pattern>
+<pattern id="wood" width="2" height=".36" patternUnits="userSpaceOnUse"><rect width="2" height=".36" fill="#f4dbb8"/><path d="M0 .36V0H2" stroke="#c8975b" stroke-width=".02" fill="none"/></pattern>
+</defs>
+<g id="drawing"><g id="floor"></g><g id="items"></g><g id="overlay"></g></g>
+</svg></div>
+<footer>1칸 = 1 m · 방향키 10 cm · ↻ 회전 시 90° 간격으로 자동 맞춤 (±5°)<label class="row"><input id="snap" type="checkbox" checked>좌우 대칭 맞춤</label></footer>
+</section>
+<aside>
+<small>공간 정보</small><h2 id="title"></h2>
+<small id="size"></small><button id="editRoom">공간 크기 · 모양 편집</button>
+<div id="space" hidden>
+<div class="row"><label>폭 (m)<input id="width" type="number" step=".1"></label><label>깊이 (m)<input id="depth" type="number" step=".1"></label></div>
+<button id="outline">벽 모양 편집</button> <button id="reset">직사각형</button>
+<button id="removeVertex" hidden>선택한 꼭짓점 삭제</button>
+<p id="hint"></p></div><hr>
+<label>배치 목록<select id="list"></select></label>
+<div id="props">
+<div class="row"><label>가로 위치 (m)<input type="number" id="x" step=".1"></label><label>세로 위치 (m)<input type="number" id="y" step=".1"></label></div>
+<div class="row" id="dimensions"><label>폭 (m)<input type="number" id="w" step=".1"></label><label>깊이 (m)<input type="number" id="h" step=".1"></label></div>
+<label>각도 (°)<input id="angle" type="number" step="1"></label><div class="row"><button id="rotate">↻ 90° 회전</button><button id="remove">삭제</button></div>
+</div>
+<hr><small>좌표는 공간 외곽 왼쪽 위 기준입니다. 스피커 부채꼴은 정면 방향을 나타내며 실제 음압이나 방사 범위를 예측하지 않습니다.</small>
+<small id="message" role="status"></small>
+</aside>
+</main>
+<dialog id="dialog"><form id="form">
+<h2>새 공간 만들기</h2>
+<label>공간 이름<input name="name" required maxlength="60" value="새 예배당" pattern=".*\S.*"></label>
+<div class="row"><label>폭 (m)<input name="width" type="number" required min="3" max="100" step=".1" value="18"></label>
+<label>깊이 (m)<input name="depth" type="number" required min="3" max="100" step=".1" value="14"></label></div>
+<p>현재 배치를 교체합니다. 필요한 배치는 먼저 저장하세요.</p>
+<div class="row"><button type="button" id="cancel">취소</button><button class="primary">만들기</button></div>
+</form></dialog>
+<script>
+const $ = id => document.getElementById(id)
+const types = {
+ stage:['무대','#d8a263',10,3], seats:['객석','#516783',5,6],
+ main:['주 스피커','#5643cc',.9,1], monitor:['모니터','#d17822',1,.75],
+ sub:['서브 스피커','#27354c',1.2,1], mic:['UMIK-1','#00856d',.8,.8]
+}
+const make = (type,x,y,angle=0,w=types[type][2],h=types[type][3]) => ({type,x,y,w,h,angle})
+const example = {name:'본당 · 예시',width:18,depth:14,items:[
+ make('stage',9,2,0,12,3), make('seats',5,9,0,5.8,7.6),make('seats',13,9,0,5.8,7.6),
+ make('main',2,3),make('main',16,3),make('monitor',6,2.8,180),make('monitor',12,2.8,180),
+ make('sub',4,4.2),make('sub',14,4.2),make('mic',9,9)
+]}
+const area = p => ['stage','seats'].includes(p.type)
+const rad = a => a*Math.PI/180
+function rotate(x,y,a){
+ const c=Math.cos(rad(a)),s=Math.sin(rad(a))
+ return [x*c-y*s,x*s+y*c]
+}
+const signs=[[-1,-1],[1,-1],[1,1],[-1,1]]
+function corners(p){
+ return signs.map(([i,j])=>{
+  const [dx,dy]=rotate(i*p.w/2,j*p.h/2,p.angle)
+  return [p.x+dx,p.y+dy]
+ })
+}
+const walls=r=>r.points||[[0,0],[r.width,0],[r.width,r.depth],[0,r.depth]]
+const edges=v=>v.map((a,i)=>[a,v[(i+1)%v.length]])
+const cross=([x,y],[u,v],[a,b])=>(u-x)*(b-y)-(v-y)*(a-x)
+const sizeOf=v=>edges(v).reduce((s,[a,b])=>s+cross([0,0],a,b),0)/2
+const eps=1e-7
+function onLine(a,b,p){
+ return Math.abs(cross(a,b,p))<eps && p.every((x,i)=>(x-a[i])*(x-b[i])<=eps)
+}
+function crosses(a,b,c,d){
+ return cross(a,b,c)*cross(a,b,d)<-eps && cross(c,d,a)*cross(c,d,b)<-eps
+}
+function inside(v,p){
+ let hit=false
+ for(const [a,b] of edges(v)){
+  if(onLine(a,b,p)) return true
+  if((a[1]>p[1])!==(b[1]>p[1]) && cross(a,b,p)*(b[1]-a[1])>0) hit=!hit
+ }
+ return hit
+}
+function fits(r,p){
+ const v=walls(r),box=corners(p)
+ return box.every(a=>inside(v,a)) && edges(box).every(([a,b])=>
+  !edges(v).some(([c,d])=>crosses(a,b,c,d))) &&
+  !v.some(c=>edges(box).every(([a,b])=>cross(a,b,c)>eps))
+}
+function validWalls(r){
+ const v=walls(r)
+ if(!Array.isArray(v)||v.length<3||v.length>48||!v.every(p=>Array.isArray(p)&&p.length===2&&
+  inRange(p[0],0,r.width+eps)&&inRange(p[1],0,r.depth+eps))) return false
+ return sizeOf(v)>1 && edges(v).every(([a,b],i)=>
+  Math.hypot(a[0]-b[0],a[1]-b[1])>.15 &&
+  edges(v).every(([c,d],j)=>i===j || (!crosses(a,b,c,d)&& (c===a||c===b||!onLine(a,b,c)))))
+}
+const clamp = (v,min,max) => Math.min(max,Math.max(min,v))
+const inRange = (v,min,max) => Number.isFinite(v) && min<=v && v<=max
+function valid(r){
+ return typeof r?.name==='string' && r.name.trim().length>0 && r.name.length<=60 &&
+ [r.width,r.depth].every(v=>inRange(v,3,100)) && validWalls(r) && Array.isArray(r.items) && r.items.length<=300 &&
+ r.items.every(p=>{
+  if(!p || typeof p.type!=='string' || !Object.hasOwn(types,p.type) ||
+    !inRange(p.angle,0,360) || ![p.w,p.h].every(v=>inRange(v,.5,100))) return false
+  if(!area(p) && (p.w!==types[p.type][2] || p.h!==types[p.type][3])) return false
+  return Number.isFinite(p.x)&&Number.isFinite(p.y)&&fits(r,p)
+ })
+}
+const plan=$('plan')
+let room,selected,drag,dirty,editing=false,guide,vertex=-1
+function openRoom(r){
+ room=r
+ selected=-1
+ dirty=editing=false
+ $('message').textContent=''
+ $('title').textContent=r.name
+ render()
+}
+const round=v=>+v.toFixed(2)
+function floor(){
+ const {width:w,depth:h}=room
+ $('size').textContent=round(w)+' m × '+round(h)+' m · '+round(sizeOf(walls(room)))+' m²'
+ if(!drag?.space){
+  $('drawing').removeAttribute('transform')
+  const pad=Math.max(w/plan.clientWidth,h/plan.clientHeight)*58
+  plan.setAttribute('viewBox',[-pad,-pad,w+2*pad,h+2*pad].join(' '))
+ }
+ $('floor').innerHTML=`<polygon points="${walls(room).join(' ')}" fill="white"/>
+ <polygon points="${walls(room).join(' ')}" fill="url(#grid)" stroke="#34445c" stroke-width="3" vector-effect="non-scaling-stroke"/>`
+}
+function shapeHandles(v,action){
+ return v.map(([x,y],i)=>handle(x,y,action,i,action==='vertex'&&i===vertex?'●':'')).join('')
+}
+const pixel=()=>1/plan.getScreenCTM().a
+function handle(x,y,action,i,label=''){
+ return `<g transform="translate(${x} ${y}) scale(${pixel()})" data-action="${action}" data-index="${i}">
+ <circle r="16" fill="transparent"/><circle r="${label?12:7}" stroke="#5540ce" stroke-width="2" fill="${label?'#5540ce':'white'}"/>
+ <text y="5" text-anchor="middle" font-size="16" fill="white">${label}</text></g>`
+}
+const signedAngle=a=>round(a>180?a-360:a)
+function overlay(p){
+ const u=pixel(),w=room.width,h=room.depth
+ if(!p){
+  if(!editing) return shapeHandles([[0,0],[w,0],[w,h],[0,h]],'room')
+  return edges(walls(room)).map(([[x,y],[a,b]],i)=>handle((x+a)/2,(y+b)/2,'add',i,'+')).join('')+shapeHandles(walls(room),'vertex')
+ }
+ const box=corners(p), top=Math.min(...box.map(a=>a[1]))
+ const name=$('list').selectedOptions[0].text
+ const x=clamp(p.x,20*u,w-20*u)
+ const r=p.h/2+30*u
+ const [dx,dy]=rotate(0,r,p.angle)
+ const beam=!area(p)&&p.type!=='mic'?`<g transform="translate(${p.x} ${p.y}) rotate(${p.angle})" fill="#6650ef">
+ <path d="M0 0 L-2.5 4.33 A5 5 0 0 0 2.5 4.33Z" opacity=".19"/>
+ <path d="M0 .6V3.6" stroke="#5643cc" stroke-width=".07"/><path d="M-.23 3.4H.23L0 3.86Z"/></g>`:''
+ const lines=guide?`<path d="M${w/2} 0V${h} M${guide.x} ${guide.y}H${p.x}" stroke="#009f89" stroke-width="2" stroke-dasharray="6 4" vector-effect="non-scaling-stroke"/>`:''
+ const labelY=top-20*u
+ const labelX=Math.abs(p.y+dy-labelY)<27*u && Math.abs(p.x+dx-x)<80*u ? p.x+dx+(p.x<w/2?1:-1)*82*u : x
+ return `<g pointer-events="none"><clipPath id="boundary"><polygon points="${walls(room).join(' ')}"/></clipPath>
+ <g clip-path="url(#boundary)">${beam}${lines}</g>
+ <path d="M${p.x} ${p.y}l${dx} ${dy}" stroke="#5740cc" vector-effect="non-scaling-stroke"/>
+ <g transform="translate(${labelX} ${labelY}) scale(${u})"><rect x="-62" y="-12" width="124" height="24" rx="7" fill="#202c40"/>
+ <text y="4" text-anchor="middle" font-size="12" fill="white">${name} · ${signedAngle(p.angle)}°</text></g></g>`+
+ (area(p)?shapeHandles(box,'resize'):'')+handle(p.x+dx,p.y+dy,'turn',0,'↻')
+}
+function seatSpan(length,chair,pitch){
+ if(length+eps<chair) return 0
+ return chair+Math.floor((length-chair+eps)/pitch)*pitch
+}
+function shape(p){
+ const {type,w,h}=p, color=types[type][1]
+ if(type==='seats'){
+  // 의자 외곽과 반복 간격은 위 SVG seats 패턴의 치수다.
+  const width=seatSpan(w,.6,.72),height=seatSpan(h,.61,.95)
+  if(!width || !height) return `<rect width="${w}" height="${h}" fill="#e8edf4" stroke="#8b9cb3" stroke-width=".04" stroke-dasharray=".12 .08"/>`
+  return `<rect transform="translate(${(w-width)/2-.06} ${(h-height)/2-.13})" x=".06" y=".13" width="${width}" height="${height}" fill="url(#seats)"/>`
+ }
+ if(type==='stage') return `<rect width="${w}" height="${h}" rx=".12" fill="url(#wood)"/>
+ <text x="${w/2}" y="${h/2}" font-weight="700" font-size=".52" fill="#71512f" text-anchor="middle">무 대</text>`
+ if(type==='mic') return '<circle cx=".4" cy=".4" r=".62" fill="#00856d25"/><circle cx=".4" cy=".4" r=".38" fill="#00856d" stroke="white" stroke-width=".08"/><circle cx=".4" cy=".4" r=".12" fill="white"/>'
+ return `<rect width="${w}" height="${h}" rx=".14" fill="${color}"/>
+ <g transform="translate(${w/2} ${h/2})">${type==='sub'?'<circle r=".35" stroke="#94a5bb" stroke-width=".08"/><circle r=".16" fill="#485870"/>':'<path d="M-.24 -.14H.24L0 .19Z" fill="white"/>'}</g>`
+}
+function render(){
+ floor()
+ const all=room.items, p=all[selected], counts={}
+ if(p || !editing) vertex=-1
+ $('removeVertex').hidden=vertex<0
+ $('list').replaceChildren(new Option('공간 외곽',-1))
+ const nodes=all.map((a,i)=>{
+  const name=types[a.type][0]+' '+(counts[a.type]=(counts[a.type]||0)+1)
+  $('list').add(new Option(name,i))
+  return `<g class="item ${i===selected?'active':''}" data-i="${i}" tabindex="0" role="button" aria-label="${name}"
+   transform="translate(${a.x} ${a.y}) rotate(${a.angle}) translate(${-a.w/2} ${-a.h/2})">
+   <title>${name}</title>${shape(a)}<rect class="ring" x="-.09" y="-.09" width="${a.w+.18}" height="${a.h+.18}" rx=".17" fill="transparent"/></g>`
+ })
+ $('items').innerHTML=nodes.filter((_,i)=>area(all[i])).join('')+nodes.filter((_,i)=>!area(all[i])).join('')
+ $('list').value=selected
+ $('space').hidden=!!p
+ $('overlay').innerHTML=overlay(p)
+ $('width').value=round(room.width)
+ $('depth').value=round(room.depth)
+ $('outline').textContent=editing?'크기 조절':'벽 모양 편집'
+ $('hint').textContent=editing?'＋로 점을 추가하고 끌어서 이동하세요. 점을 선택한 뒤 삭제 버튼이나 Delete 키로 지울 수 있습니다.':'모서리를 끌어 크기를 바꾸세요.'
+ $('props').hidden=!p
+ $('dimensions').style.display=p && area(p)?'flex':'none'
+ if(p) for(const k of ['x','y','w','h','angle']) $(k).value=k==='angle'?signedAngle(p.angle):+p[k].toFixed(3)
+}
+function change(next=room){
+ if(!valid(next)){
+  $('message').textContent='공간 크기(3~100 m), 벽 교차 또는 벽 밖에 있는 항목을 확인하세요.'
+  render()
+  return
+ }
+ room=next
+ dirty=true
+ $('message').textContent=guide?'좌우 대칭에 맞췄습니다.':'변경됨 · 배치를 파일로 저장하세요.'
+ render()
+}
+function update(p){
+ const items=room.items.slice()
+ items[selected]=p
+ change({...room,items})
+}
+function resizeRoom(r,width,depth,left=false,up=false){
+ const points=walls(r).map(([x,y])=>[x*width/r.width,y*depth/r.depth])
+ const items=r.items.map(p=>({...p,x:p.x+(left?width-r.width:0),y:p.y+(up?depth-r.depth:0)}))
+ change({...r,width,depth,points,items})
+}
+$('editRoom').onclick=()=>{selected=-1;editing=false;render()}
+$('outline').onclick=()=>{editing=!editing;render()}
+$('reset').onclick=()=>{
+ vertex=-1
+ const {points,...rectangle}=room
+ change(rectangle)
+}
+$('removeVertex').onclick=()=>{
+ const v=walls(room).slice()
+ if(vertex<0) return
+ if(v.length===3) return $('message').textContent='공간에는 꼭짓점이 최소 3개 필요합니다.'
+ v.splice(vertex,1)
+ const {next}=fitWalls(room,v)
+ if(valid(next)) vertex=-1
+ change(next)
+}
+for(const k of ['width','depth']) $(k).onchange=()=>resizeRoom(room,+$('width').value,+$('depth').value)
+for(const [type,[name,color]] of Object.entries(types)){
+ const b=document.createElement('button')
+ b.innerHTML=`<i style="--color:${color}"></i>${name}`
+ b.onclick=()=>{
+  if(room.items.length>=300) return alert('최대 300개까지 배치할 수 있습니다.')
+  const p=make(type,room.width/2,room.depth/2)
+  p.w=Math.min(p.w,room.width)
+  p.h=Math.min(p.h,room.depth)
+  if(!fits(room,p)){
+   let found=false
+   for(let i=1;i<20&&!found;i++)for(let j=1;j<20;j++){
+    p.x=room.width*i/20;p.y=room.depth*j/20
+    if(fits(room,p)){found=true;break}
+   }
+   if(!found) return alert('배치할 공간이 부족합니다. 벽 모양이나 공간 크기를 조정하세요.')
+  }
+  selected=room.items.length
+  update(p)
+ }
+ document.querySelector('nav').append(b)
+}
+$('list').onchange=e=>{selected=+e.target.value;render()}
+const degrees=a=>((a%360)+360)%360
+function snapAngle(angle){
+ const nearest=Math.round(angle/90)*90
+ return degrees(Math.abs(angle-nearest)<=5 ? nearest : Math.round(angle))
+}
+for(const k of ['x','y','w','h','angle']) $(k).onchange=e=>{
+ const v=e.target.valueAsNumber
+ if(!Number.isFinite(v)) return render()
+ update({...room.items[selected],[k]:k==='angle'?degrees(v):v})
+}
+$('rotate').onclick=()=>{const p=room.items[selected];update({...p,angle:degrees(p.angle+90)})}
+$('remove').onclick=()=>{room.items.splice(selected,1);selected=-1;change()}
+document.addEventListener('keydown',e=>{
+ if(!['Delete','Backspace'].includes(e.key) || e.repeat || e.altKey || e.ctrlKey || e.metaKey) return
+ if((selected<0 && vertex<0) || drag || $('dialog').open || e.target.closest('input,textarea,[contenteditable]')) return
+ e.preventDefault()
+ $(vertex<0?'remove':'removeVertex').click()
+})
+const point=e=>new DOMPoint(e.clientX,e.clientY).matrixTransform(plan.getScreenCTM().inverse())
+const direction=(pos,p)=>Math.atan2(pos.y-p.y,pos.x-p.x)*180/Math.PI
+plan.onpointerdown=e=>{
+ if(!e.isPrimary || e.button!==0) return
+ const item=e.target.closest('.item'), handle=e.target.closest('[data-action]')
+ if(!handle) selected=item?+item.dataset.i:-1
+ const action=handle?.dataset.action||'move', i=+handle?.dataset.index
+ vertex=action==='vertex'?i:-1
+ if(action==='add'){
+  const v=walls(room).slice(),[a,b]=edges(v)[i]
+  v.splice(i+1,0,[(a[0]+b[0])/2,(a[1]+b[1])/2])
+  if(validWalls({...room,points:v})) vertex=i+1
+  return change({...room,points:v})
+ }
+ if(handle || item){
+  plan.setPointerCapture(e.pointerId)
+  drag={id:e.pointerId,start:point(e),action,i,p:room.items[selected],r:room,space:selected<0}
+ }
+ render()
+}
+const tenth=n=>+n.toFixed(1)
+function moveVertex(r,i,x,y){
+ const v=walls(r).slice()
+ v[i]=[x,y]
+ return fitWalls(r,v)
+}
+function fitWalls(r,v){
+ const xs=v.map(a=>a[0]),ys=v.map(a=>a[1])
+ const left=Math.min(...xs),top=Math.min(...ys)
+ const width=Math.max(...xs)-left,depth=Math.max(...ys)-top
+ const points=v.map(([a,b])=>[a-left,b-top])
+ const items=r.items.map(p=>({...p,x:p.x-left,y:p.y-top}))
+ return {next:{...r,width,depth,points,items},left,top}
+}
+plan.onpointermove=e=>{
+ if(drag?.id!==e.pointerId) return
+ const {start,action,i,p,r}=drag, pos=point(e)
+ const dx=pos.x-start.x,dy=pos.y-start.y
+ if(action==='vertex'){
+  const [x,y]=walls(r)[i]
+  const {next,left,top}=moveVertex(r,i,tenth(x+dx),tenth(y+dy))
+  change(next)
+  // 드래그 중에는 좌표 원점이 바뀌어도 나머지 벽과 장비를 화면에 고정한다.
+  if(room===next) $('drawing').setAttribute('transform',`translate(${left} ${top})`)
+  return
+ }
+ if(action==='room'){
+  const [a,b]=signs[i]
+  return resizeRoom(r,tenth(r.width+a*dx),tenth(r.depth+b*dy),a<0,b<0)
+ }
+ if(action==='turn') return update({...p,angle:snapAngle(p.angle+direction(pos,p)-direction(start,p))})
+ if(action==='resize'){
+  const [a,b]=signs[i],[u,v]=rotate(dx,dy,-p.angle)
+  const w=Math.max(.5,tenth(p.w+a*u)),h=Math.max(.5,tenth(p.h+b*v))
+  const [x,y]=rotate(a*(w-p.w)/2,b*(h-p.h)/2,p.angle)
+  return update({...p,w,h,x:p.x+x,y:p.y+y})
+ }
+ const next={...p,x:tenth(p.x+dx),y:tenth(p.y+dy)}
+ guide=null
+ if($('snap').checked&&!e.altKey){
+  let distance=15*pixel()
+  for(const other of r.items){
+   if(other===p||other.type!==p.type)continue
+   const x=r.width-other.x,y=other.y,d=Math.hypot(next.x-x,next.y-y)
+   if(d<distance && fits(r,{...next,x,y})){
+    guide=other
+    distance=d
+   }
+  }
+  if(guide){next.x=r.width-guide.x;next.y=guide.y}
+ }
+ update(next)
+}
+plan.onlostpointercapture=()=>{drag=guide=null;render()}
+new ResizeObserver(()=>render()).observe(plan)
+plan.onkeydown=e=>{
+ const item=e.target.closest('.item')
+ if(!item || !['Enter',' ','ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(e.key)) return
+ e.preventDefault()
+ selected=+item.dataset.i
+ const p={...room.items[selected]}
+ if(e.key.startsWith('Arrow')){
+  p.x+=({ArrowLeft:-.1,ArrowRight:.1}[e.key]||0)
+  p.y+=({ArrowUp:-.1,ArrowDown:.1}[e.key]||0)
+  update(p)
+ }else render()
+ plan.querySelector('.active').focus()
+}
+$('create').onclick=()=>$('dialog').showModal()
+$('cancel').onclick=()=>$('dialog').close()
+$('form').onsubmit=e=>{
+ e.preventDefault()
+ const data=new FormData(e.target)
+ openRoom({name:data.get('name').trim(),width:+data.get('width'),depth:+data.get('depth'),items:[]})
+ $('dialog').close()
+}
+$('save').onclick=()=>{
+ if(!valid(room)) return alert('배치의 크기와 위치를 확인하세요.')
+ const a=document.createElement('a')
+ a.href=URL.createObjectURL(new Blob([JSON.stringify(room,null,2)],{type:'application/json'}))
+ a.download=room.name+'.json'
+ a.click()
+ setTimeout(()=>URL.revokeObjectURL(a.href),30000)
+ dirty=false
+ $('message').textContent='다운로드한 JSON 파일로 다시 불러올 수 있습니다.'
+}
+$('load').onclick=()=>$('file').click()
+$('file').onchange=async e=>{
+ const f=e.target.files[0]
+ if(!f) return
+ e.target.value=''
+ try{
+  if(f.size>1000000) throw Error()
+  const r=JSON.parse(await f.text())
+  if(!valid(r)) throw Error()
+  if(!dirty || confirm('저장하지 않은 변경을 버리고 불러올까요?')) openRoom(r)
+ }catch{alert('올바른 배치 파일이 아닙니다. 현재 배치를 유지합니다.')}
+}
+window.onbeforeunload=e=>{if(dirty){e.preventDefault();e.returnValue=true}}
+console.assert(seatSpan(.6,.61,.95)===0 && seatSpan(1.31,.6,.72)===.6 && round(seatSpan(1.32,.6,.72))===1.32)
+console.assert(signedAngle(359)===-1 && signedAngle(180)===180 && degrees(-1)===359)
+console.assert([0,90,180,270,360].every(a=>snapAngle(a-5)===degrees(a) && snapAngle(a+5)===degrees(a) && snapAngle(a+6)===degrees(a+6)))
+const notch={width:10,depth:10,points:[[0,0],[10,0],[10,10],[5,6],[0,10]]}
+const pentagon=moveVertex({...notch,name:'오각형',items:[make('mic',5,5)]},3,5,13).next
+console.assert(valid(pentagon) && pentagon.depth===13 && pentagon.items[0].y===5)
+console.assert(validWalls(notch) && !fits(notch,make('stage',5,7,0,8,2)))
+console.assert(fits(notch,make('main',5,3,37)) && !fits(notch,make('main',.5,.5,45)))
+console.assert(valid(example) && !valid({...example,items:[make('mic',-1,2)]}))
+openRoom(example)
+</script>
+</html>
