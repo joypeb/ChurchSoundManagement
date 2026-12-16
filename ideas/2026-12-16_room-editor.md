@@ -2,7 +2,7 @@
 
 - 상태: 검증중
 - 날짜: 2026-12-16
-- 관련 스펙: 미정
+- 관련 스펙: [SPEC-001](../specs/001_room-editor/spec.md)
 - 관련 도메인: [용어집](../domain/glossary.md)
 
 ## 문제 / 배경
