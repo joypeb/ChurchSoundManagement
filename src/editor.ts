@@ -63,7 +63,7 @@ function openRoom(r: Room, fresh = false) {
 function floor() {
   const { width: w, depth: h } = room
   $('size').textContent = w + ' m × ' + h + ' m · ' + round(Math.abs(sizeOf(walls(room)))) + ' m²'
-  if (!drag?.space) {
+  if (!drag?.space && plan.clientWidth > 0 && plan.clientHeight > 0) {
     $('drawing').removeAttribute('transform')
     const pad = Math.max(w / plan.clientWidth, h / plan.clientHeight) * 58
     plan.setAttribute('viewBox', [-pad, -pad, w + 2 * pad, h + 2 * pad].join(' '))
@@ -76,7 +76,10 @@ function shapeHandles(v: Point[], action: string) {
     .map(([x, y], i) => handle(x, y, action, i, action === 'vertex' && i === vertex ? '●' : ''))
     .join('')
 }
-const pixel = () => 1 / plan.getScreenCTM()!.a
+const pixel = () => {
+  const a = plan.getScreenCTM()?.a ?? 0
+  return a > 0 ? 1 / a : 0
+}
 function handle(x: number, y: number, action: string, i: number, label = '') {
   return `<g transform="translate(${x} ${y}) scale(${pixel()})" data-action="${action}" data-index="${i}">
  <circle r="16" fill="transparent"/><circle r="${label ? 12 : 7}" stroke="#5540ce" stroke-width="2" fill="${label ? '#5540ce' : 'white'}"/>
@@ -86,6 +89,7 @@ function overlay(p?: Item) {
   const u = pixel(),
     w = room.width,
     h = room.depth
+  if (!u) return ''
   if (!p) {
     if (!editing)
       return shapeHandles(

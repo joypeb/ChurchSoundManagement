@@ -232,3 +232,56 @@ test('SPEC-001-AC6 양 끝이 본체 경계에 있는 벽도 내부를 통과할
   assert.ok(valid(r))
   assert.equal(fits(r, make('stage', 5, 5, 0, 6, 2)), false)
 })
+
+test('SPEC-001-AC6 SPEC-001-AC33 오목 공간의 외부 홈에 경계만 맞물린 배치를 거부한다', () => {
+  const uShape = {
+    ...room,
+    points: [
+      [0, 0],
+      [10, 0],
+      [10, 10],
+      [7, 10],
+      [7, 2],
+      [3, 2],
+      [3, 10],
+      [0, 10],
+    ],
+  }
+  assert.ok(valid(uShape))
+  assert.equal(fits(uShape, make('stage', 5, 3, 0, 4, 2)), false)
+
+  const alcove = {
+    ...room,
+    points: [
+      [0, 0],
+      [10, 0],
+      [10, 10],
+      [5.4, 10],
+      [5.4, 2],
+      [4.6, 2],
+      [4.6, 10],
+      [0, 10],
+    ],
+  }
+  assert.ok(valid(alcove))
+  assert.equal(fits(alcove, make('mic', 5, 2.4)), false)
+  const placed = place(alcove, 'mic')
+  assert.ok(placed && fits(alcove, placed))
+})
+
+test('SPEC-001-AC5 짧은 벽의 미세한 자기 교차를 거부한다', () => {
+  const tinyCross = {
+    ...room,
+    points: [
+      [0, 0],
+      [10, 0],
+      [10, 10],
+      [0, 10],
+      [0, 5.2],
+      [0.2, 5.2],
+      [0.2, 5],
+      [0.05, 5.2 + 1e-8],
+    ],
+  }
+  assert.equal(valid(tinyCross), false)
+})

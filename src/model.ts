@@ -92,7 +92,7 @@ function onLine(a: Point, b: Point, p: Point) {
   return Math.abs(cross(a, b, p)) < eps && p.every((x, i) => (x - a[i]) * (x - b[i]) <= eps)
 }
 function crosses(a: Point, b: Point, c: Point, d: Point) {
-  return cross(a, b, c) * cross(a, b, d) < -eps && cross(c, d, a) * cross(c, d, b) < -eps
+  return cross(a, b, c) * cross(a, b, d) < 0 && cross(c, d, a) * cross(c, d, b) < 0
 }
 function inside(v: Point[], p: Point) {
   let hit = false
@@ -105,7 +105,7 @@ function inside(v: Point[], p: Point) {
 function fits(r: Room, p: Item) {
   const v = walls(r),
     box = corners(p)
-  if (!box.every((a) => inside(v, a))) return false
+  if (!inside(v, [p.x, p.y]) || !box.every((a) => inside(v, a))) return false
   // 벽의 양 끝이 본체 경계에 있어도 그 사이가 본체 내부를 통과할 수 있다.
   const sides = edges(box)
   return !edges(v).some(([a, b]) => {
