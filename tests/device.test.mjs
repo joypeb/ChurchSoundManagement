@@ -165,3 +165,29 @@ test('SPEC-002-AC10 SPEC-002-AC35 미터가 만료되어도 마지막 제어 확
   await p.locator('.level').first().filter({ hasText: '확인 불가' }).waitFor()
   assert.match(await p.innerText('#status-x32'), /연결됨/)
 })
+
+test('SPEC-002-AC27 한글 인증 코드는 전송 전에 인증 필요로 안내한다', async (t) => {
+  const { page: p, calls } = await setup(t)
+  await p.fill('#token', '한글')
+  await p.click('#refresh')
+  await p.click('#check-x32')
+  assert.match(await p.innerText('#auth'), /인증 필요/)
+  assert.match(await p.innerText('#status-x32'), /인증 필요/)
+  assert.deepEqual(calls, ['/api/devices'])
+})
+
+test('SPEC-002-AC7 SPEC-002-AC24 헤더 응답 후 늦게 전달된 무수신 결과를 표시한다', async (t) => {
+  const { page: p } = await setup(t)
+  await p.evaluate(() => {
+    window.fetch = async () => new Response(new ReadableStream({
+      start(controller) {
+        setTimeout(() => {
+          controller.enqueue(new TextEncoder().encode('"3초간 데이터 없음"\n'))
+          controller.close()
+        }, 3400)
+      },
+    }))
+  })
+  await p.click('#check-usb')
+  await p.locator('#status-usb').filter({ hasText: '3초간 데이터 없음' }).waitFor()
+})

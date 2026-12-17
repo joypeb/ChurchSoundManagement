@@ -134,6 +134,8 @@ async function request(kind: Kind | 'devices', target: object) {
     if (kind === 'devices' || status === '인증 필요') auth.textContent = status
     if (kind !== 'devices') state(kind, status)
   }
+  const token = el('token').value
+  if (!/^[A-Za-z0-9_-]+$/.test(token)) return report('인증 필요')
   const timeout = () => {
     report(failure)
     controller.abort()
@@ -145,13 +147,13 @@ async function request(kind: Kind | 'devices', target: object) {
       method: 'POST',
       signal,
       body: JSON.stringify(target),
-      headers: { Authorization: 'Bearer ' + el('token').value },
+      headers: { Authorization: 'Bearer ' + token },
     })
     if (signal.aborted) return
     if (response.status === 401) return report('인증 필요')
     if (!response.ok || !response.body) return report(failure)
     clearTimeout(timer)
-    timer = setTimeout(timeout, 3200)
+    timer = setTimeout(timeout, 4000)
     const reader = response.body.pipeThrough(new TextDecoderStream()).getReader()
     let buffer = ''
     while (!signal.aborted) {

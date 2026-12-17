@@ -69,26 +69,35 @@ def meters(sock, send):
 def audio(kind, target):
     # 매번 새 프로세스에서 PortAudio 장치 목록을 갱신하고 열기 지연도 제한한다.
     try:
-        result = subprocess.run([sys.executable, str(Path(__file__).with_name('audio_probe.py')), kind],
-                                input=json.dumps(target).encode(), capture_output=True, timeout=3, check=True)
+        result = subprocess.run([sys.executable, str(Path(__file__).with_name('audio_probe.py')), kind,
+                                 str(monotonic() + 3)],
+                                input=json.dumps(target).encode(), capture_output=True, timeout=3.5, check=True)
         return json.loads(result.stdout)
     except subprocess.TimeoutExpired:
-        return '3초간 데이터 없음'
-    except (subprocess.CalledProcessError, ValueError):
-        return '장치 열기 실패'
+        return '장치 조회 실패' if kind == 'devices' else '3초간 데이터 없음'
+    except (subprocess.CalledProcessError, ValueError, OSError):
+        return '장치 조회 실패' if kind == 'devices' else '장치 열기 실패'
 
 
 class Handler(BaseHTTPRequestHandler):
+    timeout = 5
+
     def do_GET(self):
         path = self.path
         if path == '/':
             path = '/index.html'
         if path not in ('/inputs.html', '/index.html', '/dist/inputs.js', '/dist/editor.js', '/dist/model.js'):
             return self.send_error(404)
+        try:
+            content = Path(__file__).parent.joinpath(path[1:]).read_bytes()
+        except FileNotFoundError:
+            return self.send_error(404)
+        except OSError:
+            return self.send_error(500)
         self.send_response(200)
         self.send_header('Content-Type', 'text/javascript' if path.endswith('.js') else 'text/html; charset=utf-8')
         self.end_headers()
-        self.wfile.write(Path(__file__).parent.joinpath(path[1:]).read_bytes())
+        self.wfile.write(content)
 
     def do_POST(self):
         if not secrets.compare_digest(self.headers.get('Authorization','').encode(), b'Bearer '+self.server.token.encode()):

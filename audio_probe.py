@@ -1,9 +1,10 @@
 import json
 import sys
 from threading import Event
+from time import monotonic
 
 
-def probe(sd, kind, target):
+def probe(sd, kind, target, deadline):
     devices = {}
     for index, info in enumerate(sd.query_devices()):
         count = info['max_input_channels']
@@ -22,12 +23,12 @@ def probe(sd, kind, target):
     received = Event()
 
     def callback(data, frames, time, status):
-        if frames and not status.input_underflow and len(data) == frames * max(inputs) * 4:
+        if monotonic() <= deadline and frames and not status.input_underflow and len(data) == frames * max(inputs) * 4:
             received.set()
 
     try:
         with sd.RawInputStream(device=index, channels=max(inputs), dtype='float32', callback=callback):
-            return '수신 중' if received.wait(3) else '3초간 데이터 없음'
+            return '수신 중' if received.wait(max(0, deadline - monotonic())) else '3초간 데이터 없음'
     except (sd.PortAudioError, OSError) as error:
         reason = str(error).lower()
         if isinstance(error, PermissionError) or any(s in reason for s in ('permission','denied','not permitted')):
@@ -39,4 +40,4 @@ def probe(sd, kind, target):
 
 if __name__ == '__main__':
     import sounddevice
-    print(json.dumps(probe(sounddevice, sys.argv[1], json.load(sys.stdin))))
+    print(json.dumps(probe(sounddevice, sys.argv[1], json.load(sys.stdin), float(sys.argv[2]))))

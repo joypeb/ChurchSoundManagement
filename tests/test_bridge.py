@@ -63,18 +63,50 @@ class BridgeTest(unittest.TestCase):
         sd.query_devices.return_value = [dict(name='USB', hostapi=0, max_input_channels=2)]
         sd.query_hostapis.return_value = dict(name='Core Audio')
         sd.PortAudioError = RuntimeError
+        deadline = bridge.monotonic() + 3
         target = dict(device='Core Audio · USB', left=1, right=2)
         def stream(**kwargs):
             kwargs['callback'](bytes(8), 1, None, type('Status', (), {'input_underflow':False}))
             return MagicMock()
         sd.RawInputStream.side_effect = stream
-        self.assertEqual(probe(sd, 'usb', target), '수신 중')
+        self.assertEqual(probe(sd, 'usb', target, deadline), '수신 중')
+        with patch('audio_probe.monotonic', return_value=deadline + .1):
+            self.assertEqual(probe(sd, 'usb', target, deadline), '3초간 데이터 없음')
         for right in [0,1,1.5,3]:
-            self.assertEqual(probe(sd, 'usb', dict(target,right=right)), '입력 오류')
+            self.assertEqual(probe(sd, 'usb', dict(target,right=right), deadline), '입력 오류')
         for error, status in [(PermissionError(), '권한 거부'), (RuntimeError('busy'), '장치 점유'),
                               (RuntimeError(), '장치 열기 실패')]:
             sd.RawInputStream.side_effect = error
-            self.assertEqual(probe(sd, 'usb', target), status)
+            self.assertEqual(probe(sd, 'usb', target, deadline), status)
         sd.RawInputStream.side_effect = None
-        with patch('audio_probe.Event.wait', return_value=False):
-            self.assertEqual(probe(sd, 'usb', target), '3초간 데이터 없음')
+        with patch('audio_probe.monotonic', return_value=deadline - 1), patch('audio_probe.Event.wait', return_value=False) as wait:
+            self.assertEqual(probe(sd, 'usb', target, deadline), '3초간 데이터 없음')
+
+            wait.assert_called_once_with(1)
+            sd.RawInputStream.return_value.__exit__.assert_called_once()
+
+    def test_audio_process_timeout(self):
+        """SPEC-002-AC7 SPEC-002-AC24 장치 조회와 수신 실패를 구분한다."""
+        with patch('bridge.subprocess.run', side_effect=bridge.subprocess.TimeoutExpired('probe', 3.5)) as run:
+            self.assertEqual(bridge.audio('devices', {}), '장치 조회 실패')
+            self.assertEqual(bridge.audio('mic', {}), '3초간 데이터 없음')
+            self.assertGreater(run.call_args.kwargs['timeout'], 3)
+
+    def test_http(self):
+        """SPEC-002-AC24 불완전한 요청과 누락된 빌드 파일을 처리한다."""
+        with bridge.ThreadingHTTPServer(('127.0.0.1', 0), bridge.Handler) as server:
+            threading.Thread(target=server.serve_forever, daemon=True).start()
+            try:
+                with patch('bridge.Path.read_bytes', side_effect=FileNotFoundError):
+                    client = HTTPConnection(*server.server_address, timeout=2)
+                    client.request('GET', '/dist/inputs.js')
+                    response = client.getresponse()
+                    response.read()
+                    self.assertEqual(response.status, 404)
+                self.assertEqual(bridge.Handler.timeout, 5)
+                with patch.object(bridge.Handler, 'timeout', .1):
+                    with socket.create_connection(server.server_address, timeout=2) as client:
+                        client.sendall(b'GET / HTTP/1.1\r\n')
+                        self.assertEqual(client.recv(1), b'')
+            finally:
+                server.shutdown()
