@@ -243,6 +243,30 @@
     </nav>
   </header>
   <main>
+    <div class="bar">
+      <h2>장치 연결</h2>
+      <label>운영자 인증 코드 <input type="password" id="token" autocomplete="off" /></label>
+      <button id="refresh">장치 조회</button><button id="check">전체 연결 확인</button>
+    </div>
+    <p id="auth" role="status">인증 필요 · 방송 PC에 표시된 코드를 입력하고 장치를 조회하세요.</p>
+    <div id="devices">
+      <article>
+        <h3>X32</h3>
+        <label>IPv4 주소<input id="x32" placeholder="192.168.0.2" /></label>
+      </article>
+      <article>
+        <h3>USB 방송 입력</h3>
+        <select id="usb" aria-label="USB 방송 입력"></select>
+        <div style="display: flex; gap: 8px">
+          <label>왼쪽<input type="number" min="1" id="left" value="1" /></label>
+          <label>오른쪽<input type="number" min="1" id="right" value="2" /></label>
+        </div>
+      </article>
+      <article>
+        <h3>UMIK-1</h3>
+        <select id="mic" aria-label="UMIK-1"></select>
+      </article>
+    </div>
     <section>
       <div class="bar">
         <h2>X32 입력 채널</h2>
