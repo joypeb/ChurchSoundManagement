@@ -14,6 +14,8 @@ const roles = [
 const kinds = ['x32', 'usb', 'mic'] as const
 type Kind = (typeof kinds)[number]
 type Channel = { name: string; role: string; custom: string }
+const key = 'device-inputs-v1'
+const note = el('note')
 const rows = Array.from({ length: 32 }, (_, i) => {
   const ch = 'CH ' + String(i + 1).padStart(2, '0')
   const row = document.createElement('div')
@@ -207,3 +209,58 @@ function check(kind: Kind) {
 }
 el('refresh').onclick = () => request('devices', {})
 el('check').onclick = () => kinds.forEach(check)
+
+function validate(data: Settings, saving: boolean) {
+  const { x32, usb, mic, channels } = data
+  if (
+    !validIP(x32.ip) ||
+    ![usb.device, mic.device].every(
+      (d) => typeof d === 'string' && d.trim() && (!saving || devices.has(d)),
+    ) ||
+    !validUSB(usb, saving ? devices.get(usb.device)! : Infinity)
+  )
+    throw Error('연결 대상과 좌우 입력 번호를 확인하세요.')
+  if (!Array.isArray(channels) || channels.length !== 32) throw Error()
+  channels.forEach(({ name, role, custom }: Channel, i) => {
+    if (typeof name !== 'string' || name.length > 40 || !roles.includes(role) || typeof custom !== 'string')
+      throw Error()
+    if (role === '기타 입력' ? !custom.trim() || custom.trim().length > 40 : custom !== '')
+      throw Error(`CH ${i + 1} 직접 입력 역할명은 1~40자입니다.`)
+  })
+}
+el('save').onclick = () => {
+  try {
+    const data = settings()
+    validate(data, true)
+    localStorage.setItem(key, JSON.stringify(data))
+    note.textContent = '저장 완료'
+  } catch (error) {
+    note.textContent =
+      '저장 실패 · ' +
+      ((error instanceof Error && !(error instanceof DOMException) && error.message) ||
+        '저장 공간을 확인하세요.')
+  }
+}
+el('load').onclick = () => {
+  try {
+    const data: Settings = JSON.parse(localStorage.getItem(key) ?? 'null')
+    validate(data, false)
+    el('x32').value = data.x32.ip
+    options('usb', data.usb.device)
+    options('mic', data.mic.device)
+    el('left').value = String(data.usb.left)
+    el('right').value = String(data.usb.right)
+    data.channels.forEach(({ name, role, custom }, i) => {
+      const r = rows[i]
+      r.name.value = name
+      r.role.value = role
+      r.custom.value = custom.trim()
+      r.custom.hidden = role !== '기타 입력'
+    })
+    filter()
+    note.textContent = '불러오기 완료'
+    kinds.forEach(check)
+  } catch {
+    note.textContent = '불러오기 실패 · 저장본이 없거나 손상되었습니다.'
+  }
+}
