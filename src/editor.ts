@@ -39,7 +39,6 @@ import {
 } from './store.js'
 
 export type EditorContext = {
-  getToken: () => string
   onStoreUpdated: (store: StoreData) => void
   onAuthExpired: () => void
   onStateChange: () => void
@@ -462,7 +461,7 @@ export function initEditor(ctx: EditorContext): EditorApi {
     }
     $('message').textContent = '저장 중...'
     try {
-      const store = await putRoom(ctx.getToken(), targetId, cloneRoom(nextRoom), true)
+      const store = await putRoom(targetId, cloneRoom(nextRoom), true)
       roomsMap = store.rooms
       room = cloneRoom(store.rooms[targetId].room)
       currentRoomId = targetId
@@ -536,7 +535,7 @@ export function initEditor(ctx: EditorContext): EditorApi {
       : '선택한 공간을 삭제할까요?'
     if (!confirm(msg)) return
     try {
-      const store = await deleteRoom(ctx.getToken(), currentRoomId)
+      const store = await deleteRoom(currentRoomId)
       roomsMap = store.rooms
       const ids = Object.keys(roomsMap).sort()
       if (ids.length > 0) {
@@ -576,7 +575,7 @@ export function initEditor(ctx: EditorContext): EditorApi {
     }
     openRoom(entry.room, false, targetId)
     try {
-      const store = await putState(ctx.getToken(), { lastRoomId: targetId })
+      const store = await putState({ lastRoomId: targetId })
       roomsMap = store.rooms
       syncRoomSelect()
       ctx.onStoreUpdated(store)

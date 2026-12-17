@@ -10,12 +10,11 @@ import {
   putProfile,
   putState,
   validId,
-  validToken,
 } from './store.js'
 
 export type InputsContext = {
   getAuthGen: () => number
-  onTokenChanged: () => void
+  authenticated: () => boolean
   onAuthSuccess: (gen: number) => void
   onAuthExpired: () => void
   onStoreUpdated: (store: StoreData) => void
@@ -23,7 +22,8 @@ export type InputsContext = {
 }
 
 export type InputsApi = {
-  getToken: () => string
+  resetSession: () => void
+  discover: () => Promise<void>
   applyStore: (store: StoreData, autoRestore: boolean) => void
   isDirty: () => boolean
   getProfileName: () => string
@@ -217,14 +217,12 @@ export function initInputs(ctx: InputsContext): InputsApi {
     }
   }, 100)
 
-  el('token').oninput = () => {
+  function resetSession() {
     requests.get('devices')?.abort()
     kinds.forEach(reset)
     listed = false
     devices.clear()
     for (const k of ['usb', 'mic'] as const) options(k, el(k).value)
-    setAuthMessage('인증 필요 · 장치 조회를 누르세요.', 'warn')
-    ctx.onTokenChanged()
   }
 
   const failure = '연동 프로그램 연결 실패'
@@ -240,8 +238,7 @@ export function initInputs(ctx: InputsContext): InputsApi {
       }
       if (kind !== 'devices') state(kind, status)
     }
-    const token = el('token').value
-    if (!validToken(token)) return report('인증 필요')
+    if (!ctx.authenticated()) return report('인증 필요')
     const timeout = () => {
       report(failure)
       controller.abort()
@@ -253,12 +250,12 @@ export function initInputs(ctx: InputsContext): InputsApi {
         method: 'POST',
         signal,
         body: JSON.stringify(target),
-        headers: { Authorization: 'Bearer ' + token },
       })
       if (signal.aborted) return
       if (response.status === 401) {
-        if (kind !== 'devices') ctx.onAuthExpired()
-        return report('인증 필요')
+        ctx.onAuthExpired()
+        if (kind !== 'devices') state(kind, '인증 필요')
+        return
       }
       if (!response.ok || !response.body) return report(failure)
       clearTimeout(timer)
@@ -284,7 +281,6 @@ export function initInputs(ctx: InputsContext): InputsApi {
             listed = true
             for (const k of ['usb', 'mic'] as const) options(k, el(k).value)
             report('인증 완료 · 입력 장치 ' + devices.size + '개')
-            ctx.onAuthSuccess(gen)
             return
           } else if (connected && Array.isArray(result)) {
             rows.forEach((r, i) => {
@@ -300,6 +296,7 @@ export function initInputs(ctx: InputsContext): InputsApi {
       if (!signal.aborted && !connected) report(failure)
     } finally {
       clearTimeout(timer)
+      if (kind === 'devices' && gen === ctx.getAuthGen() && requests.get(kind) === controller) ctx.onAuthSuccess(gen)
     }
   }
 
@@ -315,12 +312,9 @@ export function initInputs(ctx: InputsContext): InputsApi {
       if (kind === 'usb' && !validUSB(data.usb, devices.get(device) ?? Infinity))
         return state(kind, '입력 오류')
     }
-    if (!el('token').value) return state(kind, '인증 필요')
+    if (!ctx.authenticated()) return state(kind, '인증 필요')
     state(kind, '확인 중')
     void request(kind, data[kind])
-  }
-  el('refresh').onclick = () => {
-    void request('devices', {})
   }
   el('check').onclick = () => kinds.forEach(check)
 
@@ -449,7 +443,7 @@ export function initInputs(ctx: InputsContext): InputsApi {
     }
     note.textContent = '저장 중...'
     try {
-      const store = await putProfile(el('token').value, targetId, {
+      const store = await putProfile(targetId, {
         name: trimmed,
         roomId,
         settings: data,
@@ -490,7 +484,7 @@ export function initInputs(ctx: InputsContext): InputsApi {
       : '선택한 예배 프로필을 삭제할까요?'
     if (!confirm(msg)) return
     try {
-      const store = await deleteProfile(el('token').value, currentProfileId)
+      const store = await deleteProfile(currentProfileId)
       profilesMap = store.profiles
       roomsMap = store.rooms
       resetBlankForm()
@@ -524,7 +518,7 @@ export function initInputs(ctx: InputsContext): InputsApi {
     note.textContent = '불러오기 완료'
     if (persistState) {
       try {
-        const store = await putState(el('token').value, { lastProfileId: targetId })
+        const store = await putState({ lastProfileId: targetId })
         profilesMap = store.profiles
         roomsMap = store.rooms
         syncProfileSelect()
@@ -547,7 +541,7 @@ export function initInputs(ctx: InputsContext): InputsApi {
       }
       resetBlankForm()
       try {
-        const store = await putState(el('token').value, { lastProfileId: null })
+        const store = await putState({ lastProfileId: null })
         profilesMap = store.profiles
         ctx.onStoreUpdated(store)
       } catch (err) {
@@ -573,7 +567,8 @@ export function initInputs(ctx: InputsContext): InputsApi {
   baseline = formSnapshot()
 
   return {
-    getToken: () => el('token').value,
+    resetSession,
+    discover: () => request('devices', {}),
     applyStore(store: StoreData, autoRestore: boolean) {
       const prevRoomVal = profileRoom.value || null
       profilesMap = store.profiles

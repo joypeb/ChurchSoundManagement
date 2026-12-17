@@ -18,8 +18,9 @@ async function setup(t) {
       const target = path === '/' || path === '/inputs.html' ? '/index.html' : path
       return route.fulfill({ path: fileURLToPath(new URL('..' + target, import.meta.url)) })
     }
+    if (path === '/api/session') return route.fulfill({json:'remote'})
     calls.push(path)
-    if (req.headers().authorization !== 'Bearer test') return route.fulfill({ status: 401 })
+    assert.equal(req.headers().authorization, undefined)
     if (path === '/api/store') return route.fulfill({ json: store })
     if (path.startsWith('/api/store/profiles/') && req.method() === 'PUT') {
       if (failNextSave) {
@@ -54,9 +55,8 @@ async function setup(t) {
     })
   })
   await page.goto('http://localhost/inputs.html')
-  assert.deepEqual(calls, [])
-  await page.fill('#token', 'test')
-  await page.click('#refresh')
+  // SPEC-004-AC37 SPEC-004-AC79 SPEC-004-AC86
+  assert.equal(await page.locator('#token, #pair:visible, #shutdown:visible').count(), 0)
   await page.getByText(/인증 완료 · 입력 장치 2개/).waitFor()
   await page.selectOption('#usb', 'USB')
   await page.selectOption('#mic', 'UMIK')
@@ -179,9 +179,12 @@ test('SPEC-002-AC24 SPEC-002-AC27 SPEC-002-AC40 SPEC-002-AC45 인증과 장치 �
   await p.getByText(/인증 완료 · 입력 장치 1개/).waitFor()
   await p.locator('#status-mic').filter({ hasText: /장치 없음/ }).waitFor()
   assert.equal(await p.inputValue('#mic'), 'UMIK')
-  await p.fill('#token', 'expired')
+  await p.route('**/api/x32', route => route.fulfill({status:401}))
   await p.click('#check-x32')
   await p.locator('#status-x32').filter({ hasText: '인증 필요' }).waitFor()
+  await p.unroute('**/api/x32')
+  await p.click('#refresh')
+  await p.getByText(/인증 완료/).waitFor()
   await p.route('**/api/x32', () => {})
   await p.click('#check-x32')
   await p.locator('#status-x32').filter({ hasText: '연동 프로그램 연결 실패' }).waitFor()
@@ -199,14 +202,13 @@ test('SPEC-002-AC10 SPEC-002-AC35 미터가 만료되어도 마지막 제어 확
   assert.match(await p.innerText('#status-x32'), /연결됨/)
 })
 
-test('SPEC-002-AC27 한글 인증 코드는 전송 전에 인증 필요로 안내한다', async (t) => {
+test('SPEC-004-AC88 장치 조회가 401이면 복원을 중단한다', async (t) => {
   const { page: p, calls } = await setup(t)
-  await p.fill('#token', '한글')
+  await p.route('**/api/devices', route => route.fulfill({status:401}))
+  calls.length = 0
   await p.click('#refresh')
-  await p.click('#check-x32')
-  assert.match(await p.innerText('#auth'), /인증 필요/)
-  assert.match(await p.innerText('#status-x32'), /인증 필요/)
-  assert.deepEqual(calls.filter((c) => !c.startsWith('/api/store')), ['/api/devices'])
+  await p.locator('#auth').filter({hasText:/인증 필요/}).waitFor()
+  assert.deepEqual(calls, [])
 })
 
 test('SPEC-002-AC7 SPEC-002-AC24 헤더 응답 후 늦게 전달된 무수신 결과를 표시한다', async (t) => {

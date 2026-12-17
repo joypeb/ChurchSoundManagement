@@ -51,7 +51,7 @@ async function createApp(t, initialStore, opts = {}) {
     failRoomSave: false,
     failProfileSave: false,
     x32Handler: null,
-    validToken: 'secret',
+    session: null,
   }
 
   await page.route('http://localhost/**', async (route) => {
@@ -62,8 +62,9 @@ async function createApp(t, initialStore, opts = {}) {
       const target = path === '/' || path === '/inputs.html' ? '/index.html' : path
       return route.fulfill({ path: fileURLToPath(new URL('..' + target, import.meta.url)) })
     }
+    if (path === '/api/session') return route.fulfill({ json: hooks.session })
     calls.push({ method: req.method(), path, at: performance.now(), auth: req.headers().authorization })
-    if (req.headers().authorization !== 'Bearer ' + hooks.validToken) {
+    if (!hooks.session) {
       return route.fulfill({ status: 401 })
     }
     if (path === '/api/store' && req.method() === 'GET') {
@@ -127,12 +128,14 @@ async function createApp(t, initialStore, opts = {}) {
   })
 
   await page.goto('http://localhost' + (opts.path ?? '/'))
+  await page.locator('#auth').filter({ hasText: /인증 필요/ }).waitFor()
+  hooks.session = 'local'
   return { page, calls, stateUpdates, hooks, getStore: () => store, setStore: (s) => (store = s) }
 }
 
 test('SPEC-003-AC1 SPEC-003-AC2 SPEC-003-AC3 SPEC-003-AC4 SPEC-003-AC5 SPEC-003-AC6 SPEC-003-AC9 SPEC-003-AC45 단일 화면 4단계 흐름과 미저장 편집 보존', async (t) => {
   const { page, calls } = await createApp(t)
-  // SPEC-003-AC20: 인증 전 자동 조회 없음
+  // SPEC-004-AC12 SPEC-004-AC13 SPEC-004-AC62 SPEC-004-AC63 SPEC-003-AC20: 인증 전 자동 조회 없음
   assert.equal(calls.length, 0)
   assert.match(await page.innerText('#auth'), /인증 필요/)
 
@@ -235,7 +238,6 @@ test('SPEC-003-AC7 SPEC-003-AC8 문맥형 속성 패널 3분기(미선택·무�
 
 test('SPEC-003-AC10 SPEC-003-AC11 SPEC-003-AC43 SPEC-003-AC44 상태색·세 필터 개수·수준 막대와 채널별 3초 중단', async (t) => {
   const { page } = await createApp(t, undefined, { path: '/inputs.html' })
-  await page.fill('#token', 'secret')
   await page.click('#refresh')
   await page.getByText(/인증 완료/).waitFor()
 
@@ -298,7 +300,6 @@ test('SPEC-003-AC10 SPEC-003-AC11 SPEC-003-AC43 SPEC-003-AC44 상태색·세 필
 
 test('SPEC-003-AC12 SPEC-003-AC13 SPEC-003-AC14 SPEC-003-AC18 SPEC-003-AC26 SPEC-003-AC31 SPEC-003-AC39 SPEC-003-AC40 SPEC-003-AC41 내부 저장 CRUD·복제·삭제·보조 JSON', async (t) => {
   const { page, hooks, getStore } = await createApp(t)
-  await page.fill('#token', 'secret')
   await page.click('#refresh')
   await page.getByText(/인증 완료/).waitFor()
 
@@ -439,8 +440,8 @@ test('SPEC-003-AC17 SPEC-003-AC20 SPEC-003-AC21 SPEC-003-AC22 SPEC-003-AC23 SPEC
   const { page, calls } = await createApp(t, seeded)
   // 인증 전에는 조회 없음 (AC20)
   assert.equal(calls.length, 0)
+  // SPEC-004-AC14 SPEC-004-AC15 SPEC-004-AC16 SPEC-004-AC17
   const authAt = performance.now()
-  await page.fill('#token', 'secret')
   await page.click('#refresh')
   await page.locator('#title').filter({ hasText: '교육관 B' }).waitFor()
   assert.equal(await page.inputValue('#width'), '10')
@@ -467,7 +468,6 @@ test('SPEC-003-AC17 SPEC-003-AC20 SPEC-003-AC21 SPEC-003-AC22 SPEC-003-AC23 SPEC
     },
     state: { lastRoomId: null, lastProfileId: 'deleted-prof' },
   })
-  await p2.fill('#token', 'secret')
   await p2.click('#refresh')
   await p2.locator('#title').filter({ hasText: 'A홀' }).waitFor()
   await p2.waitForTimeout(200)
@@ -476,7 +476,6 @@ test('SPEC-003-AC17 SPEC-003-AC20 SPEC-003-AC21 SPEC-003-AC22 SPEC-003-AC23 SPEC
 
   // 3) 빈 저장소 -> 18x14 예시 본당 6종 항목 (AC22)
   const { page: p3 } = await createApp(t)
-  await p3.fill('#token', 'secret')
   await p3.click('#refresh')
   await p3.getByText(/인증 완료/).waitFor()
   assert.match(await p3.innerText('#title'), /본당/)
@@ -498,7 +497,6 @@ test('SPEC-003-AC17 SPEC-003-AC20 SPEC-003-AC21 SPEC-003-AC22 SPEC-003-AC23 SPEC
     prompts.push(d.type())
     await d.dismiss()
   })
-  await p4.fill('#token', 'secret')
   await p4.click('#refresh')
   await p4.getByText(/인증 완료/).waitFor()
   await p4.waitForTimeout(200)
@@ -515,7 +513,6 @@ test('SPEC-003-AC17 SPEC-003-AC20 SPEC-003-AC21 SPEC-003-AC22 SPEC-003-AC23 SPEC
     },
     state: { lastRoomId: null, lastProfileId: 'prof-bad' },
   })
-  await p5.fill('#token', 'secret')
   await p5.click('#refresh')
   await p5.click('#step-nav [data-step="devices"]')
   await p5.locator('#note').filter({ hasText: /불러오기 실패/ }).waitFor()
@@ -528,16 +525,14 @@ test('SPEC-003-AC28 SPEC-003-AC32 SPEC-003-AC33 저장소 손상 안내, 복원 
   const { page, hooks } = await createApp(t)
   hooks.getStoreHandler = (route) =>
     route.fulfill({ status: 500, json: { error: '내부 저장소를 읽을 수 없습니다: JSON 손상' } })
-  await page.fill('#token', 'secret')
   await page.click('#refresh')
   await page.locator('#auth').filter({ hasText: /JSON 손상/ }).waitFor()
 
-  // SPEC-003-AC32: 자동 복원 중 401 만료 -> 기존 편집 보존
+  // SPEC-004-AC18 SPEC-004-AC19 SPEC-003-AC32: 자동 복원 중 401 만료 -> 기존 편집 보존
   const { page: p2, hooks: hooks2 } = await createApp(t)
   await p2.fill('#width', '17')
   await p2.locator('#width').blur()
   hooks2.getStoreHandler = (route) => route.fulfill({ status: 401 })
-  await p2.fill('#token', 'secret')
   await p2.click('#refresh')
   await p2.locator('#auth').filter({ hasText: /만료/ }).waitFor()
   assert.equal(await p2.inputValue('#width'), '17')
@@ -565,18 +560,16 @@ test('SPEC-003-AC28 SPEC-003-AC32 SPEC-003-AC33 저장소 손상 안내, 복원 
       },
     })
   }
-  await p3.fill('#token', 'secret')
   await p3.click('#refresh')
   await p3.waitForTimeout(50)
-  // 토큰 변경 후 재인증
-  hooks3.validToken = 'secret2'
-  await p3.fill('#token', 'secret2')
+  // 세션 변경 후 재인증
+
   await p3.click('#refresh')
   await p3.locator('#title').filter({ hasText: '새 인증 공간' }).waitFor()
   await p3.waitForTimeout(450)
   assert.equal(await p3.innerText('#title'), '새 인증 공간')
 
-  // 프로필 수동 선택 시 토큰 만료(401)이면 장치 조회를 실행하지 않고 중단한다
+  // 프로필 수동 선택 시 세션 만료(401)이면 장치 조회를 실행하지 않고 중단한다
   const { page: p4, calls: calls4, hooks: hooks4 } = await createApp(
     t,
     {
@@ -588,10 +581,9 @@ test('SPEC-003-AC28 SPEC-003-AC32 SPEC-003-AC33 저장소 손상 안내, 복원 
     },
     { path: '/inputs.html' },
   )
-  await p4.fill('#token', 'secret')
   await p4.click('#refresh')
   await p4.getByText(/인증 완료/).waitFor()
-  hooks4.validToken = 'rotated'
+  hooks4.session = null
   await p4.selectOption('#profile-select', 'prof-a')
   await p4.locator('#note').filter({ hasText: /인증 필요/ }).waitFor()
   await p4.waitForTimeout(150)
@@ -622,4 +614,106 @@ test('SPEC-003-AC27 PC(1280x800)와 태블릿(768x1024) 모든 단계 버튼·�
       assert.ok(noOverflow, `overflow ${viewport.width}x${viewport.height} step=${step}`)
     }
   }
+})
+
+test('SPEC-004-AC11 SPEC-004-AC21 SPEC-004-AC22 SPEC-004-AC23 SPEC-004-AC24 SPEC-004-AC25 SPEC-004-AC77 SPEC-004-AC80 SPEC-004-AC81 SPEC-004-AC82 SPEC-004-AC83 SPEC-004-AC84 로컬 제어', async t => {
+  const { page, calls } = await createApp(t)
+  await page.reload()
+  await page.locator('#pair').waitFor()
+  await page.waitForFunction(() => document.querySelector('#auth').innerText.includes('인증 완료'))
+  assert.equal(calls[0].path, '/api/devices')
+  let addresses = { '10.0.0.1': '유선 LAN', '192.168.1.2': 'Wi-Fi' }
+  await page.route('**/api/pair', route => route.fulfill({ json: {addresses, pin:'000123', qr:'test'} }))
+  for (const button of await page.locator('.step-btn').all()) {
+    await button.click()
+    assert.ok(await page.isVisible('#pair') && await page.isVisible('#shutdown'))
+  }
+  await page.click('#pair')
+  await page.locator('#matrix').waitFor()
+  assert.match(await page.innerText('#pairing'), /방화벽/)
+  assert.match(await page.innerText('#adapter'), /유선 LAN.*Wi-Fi/s)
+  const path = await page.getAttribute('#matrix','d')
+  await page.selectOption('#adapter','192.168.1.2')
+  assert.notEqual(await page.getAttribute('#matrix','d'), path)
+  assert.match(await page.innerText('#address'), /192\.168\.1\.2/)
+  assert.equal(await page.innerText('#pin'), '000123')
+  for (const el of await page.locator('#pairing button,#adapter,#pair,#shutdown').all()) {
+    const box = await el.boundingBox()
+    assert.ok(box.width >= 44 && box.height >= 44)
+  }
+  addresses = {}
+  await page.click('#renew')
+  await page.getByText(/교회 내부망에 연결한 뒤/).waitFor()
+  await page.keyboard.press('Escape')
+  page.once('dialog', d => {
+    assert.match(d.message(), /저장.*태블릿/)
+    return d.dismiss()
+  })
+  await page.click('#shutdown')
+  assert.equal(calls.filter(c=>c.path==='/api/shutdown').length,0)
+  await page.route('**/api/shutdown', route => route.fulfill({json:{}}))
+  await page.route('**/api/session', route => route.abort())
+  page.once('dialog', d => d.accept())
+  await page.click('#shutdown')
+  await page.getByText(/종료 완료/).waitFor()
+})
+
+test('SPEC-004-AC65 SPEC-004-AC57 장치 응답 오류, 시간 초과, 빈 목록에서도 각각 한 번 복원', async t => {
+  const { page } = await createApp(t)
+  let count = 0
+  await page.route('**/api/store', route => {
+    count++
+    return route.fulfill({json:{rooms:{a:{id:'a',room:sampleRoom('저장 공간 '+count)}}, profiles:{},state:{lastRoomId:'a'}}})
+  })
+  for (const body of ['"장치 조회 실패"\n', null, '{}\n']) {
+    const before = count
+    await page.route('**/api/devices', route => body ? route.fulfill({body}) : undefined)
+    await page.click('#refresh')
+    await page.locator('#title').filter({hasText:'저장 공간 '+(before+1)}).waitFor()
+    assert.equal(count, before+1)
+  }
+  assert.match(await page.innerText('#auth'),/입력 장치 0개/)
+})
+
+test('SPEC-004-AC20 SPEC-004-AC26 SPEC-004-AC27 SPEC-004-AC35 SPEC-004-AC81 태블릿 인증 화면', async t => {
+  const browser = await chromium.launch()
+  t.after(() => browser.close())
+  const page = await browser.newPage({viewport:{width:375,height:740},hasTouch:true})
+  page.setDefaultTimeout(4000)
+  const attempts = []
+  await page.route('http://localhost/**', route => {
+    const url = new URL(route.request().url())
+    if (url.pathname === '/api/exchange') {
+      attempts.push(route.request().postDataJSON())
+      return route.fulfill({status:attempts.length===1 ? 401 : 200})
+    }
+    if (attempts.length === 2) return route.fulfill({contentType:'text/html; charset=utf-8',body:'연결 성공'})
+    return route.fulfill({path:fileURLToPath(new URL('../pair.html',import.meta.url))})
+  })
+  await page.goto('http://localhost/#qr=test')
+  await page.getByText(/새 코드 발급/).waitFor()
+  assert.equal(page.url(),'http://localhost/')
+  for (const el of await page.locator('input,button').all()) {
+    const box = await el.boundingBox()
+    assert.ok(box.width >= 44 && box.height >= 44)
+  }
+  await page.fill('input','000012')
+  await page.tap('button')
+  await page.getByText('연결 성공').waitFor()
+  assert.deepEqual(attempts,[{qr:'test'},{pin:'000012'}])
+})
+
+test('SPEC-004-AC36 SPEC-004-AC37 원격 터치로 네 작업 단계 이동과 편집', async t => {
+  const {page,hooks} = await createApp(t, undefined, {viewport:{width:768,height:1024},tablet:true})
+  hooks.session = 'remote'
+  await page.reload()
+  await page.getByText(/인증 완료/).waitFor()
+  await page.fill('#width','19')
+  await page.press('#width','Enter')
+  await page.tap('#step-nav [data-step=devices]')
+  await page.fill('#profile-name','새 예배')
+  for (const step of ['sound','main','room']) await page.tap('#step-nav [data-step='+step+']')
+  assert.equal(await page.inputValue('#width'),'19')
+  assert.equal(await page.inputValue('#profile-name'),'새 예배')
+  assert.equal(await page.locator('#pair:visible,#shutdown:visible').count(),0)
 })

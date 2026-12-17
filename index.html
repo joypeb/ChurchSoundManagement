@@ -50,14 +50,28 @@
 
     <div class="auth-strip">
       <div class="auth-inner">
-        <label class="auth-label">
-          운영자 인증 코드
-          <input type="password" id="token" autocomplete="off" placeholder="방송 PC 코드 입력" />
-        </label>
-        <button type="button" id="refresh" class="primary">장치 조회</button>
-        <p id="auth" role="status">인증 필요 · 방송 PC에 표시된 코드를 입력하고 장치 조회를 누르세요.</p>
+        <p id="auth" role="status">연결을 확인하고 있습니다.</p>
+        <button id="refresh">장치 조회</button>
+        <button id="pair" class="primary" hidden>태블릿 연결</button>
+        <button id="shutdown" hidden>프로그램 종료</button>
       </div>
     </div>
+
+    <dialog id="pairing" aria-labelledby="pair-title">
+      <form method="dialog"><h2 id="pair-title">태블릿 연결</h2><button>닫기</button></form>
+      <p id="pair-message" role="status"></p>
+      <div id="pair-details" hidden>
+        <label>방송 PC 네트워크<select id="adapter"></select></label>
+        <svg viewBox="-4 -4 41 41" role="img" aria-label="태블릿 연결 QR 코드"><path id="matrix"/></svg>
+        <div id="address"></div>
+        PIN <strong id="pin"></strong>
+      </div>
+      <p>태블릿을 같은 교회 내부망에 연결하세요. 접속이 안 되면 방송 PC 방화벽에서 개인 네트워크의 Python 수신 허용을 확인하세요.</p>
+      <div class="pair-actions">
+        <button id="renew" class="primary">새 코드 발급</button>
+        <button id="revoke">모든 태블릿 연결 끊기</button>
+      </div>
+    </dialog>
 
     <main class="app-main">
       <!-- 1. 공간 설정 -->

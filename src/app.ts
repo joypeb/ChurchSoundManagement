@@ -1,6 +1,7 @@
+import { qrPath } from './qr.js'
 import { initEditor } from './editor.js'
 import { initInputs } from './inputs.js'
-import { StoreError, fetchStore } from './store.js'
+import { StoreError, fetchStore, setSession } from './store.js'
 
 const STEPS = [
   { id: 'room', label: '공간 설정' },
@@ -22,30 +23,38 @@ const prevBtn = document.getElementById('prev-step') as HTMLButtonElement
 const nextBtn = document.getElementById('next-step') as HTMLButtonElement
 const footerStatus = document.getElementById('footer-status')!
 
+let role: 'local' | 'remote' | null = null
+let tablet = false
+const pair = document.getElementById('pair')!
+const shutdown = document.getElementById('shutdown')!
+const dialog = document.querySelector<HTMLDialogElement>('#pairing')!
 function invalidateAuth() {
+  role = null
+  setSession(0)
+  inputs.resetSession()
+  pair.hidden = shutdown.hidden = true
+  dialog.close()
+  inputs.setAuthMessage(tablet ? '인증 필요. 새 창에서 태블릿을 연결한 뒤 장치 조회를 누르세요.' :
+    '인증 필요. 방송 PC에서 예배음향 시작을 다시 실행하세요.', 'warn')
   authGen++
   storeAbort?.abort()
   storeAbort = null
 }
 
 const editor = initEditor({
-  getToken: () => inputs.getToken(),
   onStoreUpdated(store) {
     inputs.applyStore(store, false)
     updateSummaries()
   },
   onAuthExpired() {
     invalidateAuth()
-    inputs.setAuthMessage('인증 필요 · 운영자 인증 코드를 다시 확인하세요.', 'warn')
   },
   onStateChange: updateSummaries,
 })
 
 const inputs = initInputs({
   getAuthGen: () => authGen,
-  onTokenChanged() {
-    invalidateAuth()
-  },
+  authenticated: () => !!role,
   onAuthExpired() {
     invalidateAuth()
   },
@@ -54,7 +63,7 @@ const inputs = initInputs({
     const controller = new AbortController()
     storeAbort = controller
     try {
-      const store = await fetchStore(inputs.getToken(), controller.signal)
+      const store = await fetchStore(controller.signal)
       // 재인증 후 이전 인증 세대의 지연 복원 응답은 무시한다.
       if (gen !== authGen || controller.signal.aborted) return
       editor.applyStore(store, true)
@@ -139,3 +148,106 @@ window.onbeforeunload = (e) => {
 
 ready = true
 setStep(currentStep)
+
+async function post(path: string, body = {}) {
+  const gen = authGen
+  const res = await fetch('/api/' + path, { method: 'POST', body: JSON.stringify(body) })
+  if (gen !== authGen) throw Error('인증 변경')
+  if (!res.ok) {
+    if (res.status === 401 || res.status === 403) invalidateAuth()
+    throw Error('요청 실패')
+  }
+  return res.json()
+}
+
+async function connect() {
+  invalidateAuth()
+  inputs.setAuthMessage('인증을 확인하고 있습니다.', 'warn')
+  const gen = authGen
+  const fragment = new URLSearchParams(location.hash.slice(1))
+  const launch = fragment.get('launch')
+  if (launch || fragment.has('qr')) history.replaceState(null, '', '/')
+  try {
+    if (launch) {
+      // 이미 사용한 링크를 열어도 현재 브라우저의 유효한 세션을 유지한다.
+      await fetch('/api/exchange', { method: 'POST', body: JSON.stringify({ launch }) })
+    }
+    const current = await (await fetch('/api/session')).json()
+    if (gen !== authGen) return
+    if (current !== 'local' && current !== 'remote') return invalidateAuth()
+    role = current
+    tablet = current === 'remote'
+    setSession(gen)
+    pair.hidden = shutdown.hidden = role !== 'local'
+    inputs.setAuthMessage('방송 PC의 입력 장치를 확인하고 있습니다.', 'warn')
+    await inputs.discover()
+  } catch {
+    if (gen === authGen) invalidateAuth()
+  }
+}
+
+const adapter = document.querySelector<HTMLSelectElement>('#adapter')!
+const message = document.getElementById('pair-message')!
+const details = document.getElementById('pair-details')!
+let requestId = 0
+async function showCode(renew: boolean) {
+  const id = ++requestId
+  details.hidden = true
+  message.textContent = '접속 주소를 확인하고 있습니다.'
+  try {
+    const result = await post('pair', { new: renew })
+    if (id !== requestId || role !== 'local') return
+    const previous = adapter.value
+    adapter.replaceChildren()
+    for (const [ip, name] of Object.entries(result.addresses))
+      adapter.add(new Option(`${name} (${ip})`, ip, false, previous === ip))
+    if (!adapter.length) {
+      message.textContent = '방송 PC를 교회 내부망에 연결한 뒤 새 코드를 발급하세요.'
+      return
+    }
+    const draw = () => {
+      const url = `${location.protocol}//${adapter.value}:${location.port}/`
+      document.getElementById('address')!.textContent = url
+      document.getElementById('matrix')!.setAttribute('d', qrPath(url + '#qr=' + result.qr))
+    }
+    adapter.onchange = draw
+    draw()
+    document.getElementById('pin')!.textContent = result.pin
+    details.hidden = false
+    message.textContent = 'QR 코드를 스캔하거나 아래 주소에서 PIN을 입력하세요. 발급 후 5분 안에 한 대만 연결할 수 있습니다.'
+  } catch {
+    message.textContent = '코드를 가져오지 못했습니다. 방송 PC의 연결을 확인하세요.'
+  }
+}
+pair.onclick = () => {
+  dialog.showModal()
+  void showCode(false)
+}
+document.getElementById('renew')!.onclick = () => showCode(true)
+document.getElementById('revoke')!.onclick = async () => {
+  try {
+    await post('revoke')
+    message.textContent = '모든 태블릿 연결을 끊었습니다.'
+  } catch {
+    message.textContent = '연결을 끊지 못했습니다. 방송 PC에서 다시 시도하세요.'
+  }
+}
+shutdown.onclick = async () => {
+  if (!confirm('저장하지 않은 편집 내용이 사라지고 모든 태블릿 연결이 종료됩니다. 프로그램을 종료할까요?')) return
+  try {
+    await post('shutdown')
+    for (let i = 0; i < 30; i++) {
+      await new Promise(resolve => setTimeout(resolve, 150))
+      try {
+        await fetch('/api/session')
+      } catch {
+        window.onbeforeunload = null
+        document.body.replaceChildren('프로그램 종료 완료. 다시 사용하려면 예배음향 시작을 실행하세요.')
+        return
+      }
+    }
+  } catch {}
+  inputs.setAuthMessage('종료를 확인하지 못했습니다. 연동 프로그램 상태를 확인하세요.', 'err')
+}
+document.getElementById('refresh')!.onclick = connect
+void connect()
