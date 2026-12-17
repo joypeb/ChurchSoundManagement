@@ -29,7 +29,10 @@ export class StoreError extends Error {
   }
 }
 
-export const validToken = (token: string) => /^[A-Za-z0-9_-]+$/.test(token)
+let session = 0
+export function setSession(generation: number) {
+  session = generation
+}
 export const validId = (id: string) => /^[A-Za-z0-9-]+$/.test(id)
 export const newId = (prefix: string) =>
   `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`
@@ -37,18 +40,17 @@ export const newId = (prefix: string) =>
 async function api(
   method: 'GET' | 'PUT' | 'DELETE',
   path: string,
-  token: string,
   body?: unknown,
   signal?: AbortSignal,
 ): Promise<StoreData> {
-  if (!validToken(token)) throw new StoreError(401, '인증 필요')
+  const generation = session
+  if (!generation) throw new StoreError(401, '인증 필요')
   let res: Response
   try {
     res = await fetch(path, {
       method,
       signal,
       headers: {
-        Authorization: 'Bearer ' + token,
         ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
       },
       body: body !== undefined ? JSON.stringify(body) : undefined,
@@ -57,6 +59,7 @@ async function api(
     if (signal?.aborted) throw err
     throw new StoreError(0, '연동 프로그램 연결 실패')
   }
+  if (generation !== session) throw new StoreError(0, '인증이 변경되었습니다.')
   if (res.status === 401) throw new StoreError(401, '인증 필요')
   let parsed: unknown = null
   try {
@@ -64,6 +67,7 @@ async function api(
   } catch {
     parsed = null
   }
+  if (generation !== session) throw new StoreError(0, '인증이 변경되었습니다.')
   if (!res.ok) {
     const msg =
       parsed && typeof parsed === 'object' && 'error' in parsed && typeof parsed.error === 'string'
@@ -83,16 +87,15 @@ async function api(
   return parsed as StoreData
 }
 
-export const fetchStore = (token: string, signal?: AbortSignal) => api('GET', '/api/store', token, undefined, signal)
-export const putRoom = (token: string, id: string, room: Room, select = true) =>
-  api('PUT', '/api/store/rooms/' + encodeURIComponent(id), token, { room, select })
-export const deleteRoom = (token: string, id: string) =>
-  api('DELETE', '/api/store/rooms/' + encodeURIComponent(id), token)
+export const fetchStore = (signal?: AbortSignal) => api('GET', '/api/store', undefined, signal)
+export const putRoom = (id: string, room: Room, select = true) =>
+  api('PUT', '/api/store/rooms/' + encodeURIComponent(id), { room, select })
+export const deleteRoom = (id: string) =>
+  api('DELETE', '/api/store/rooms/' + encodeURIComponent(id))
 export const putProfile = (
-  token: string,
   id: string,
   payload: { name: string; roomId: string | null; settings: Settings; select?: boolean },
-) => api('PUT', '/api/store/profiles/' + encodeURIComponent(id), token, payload)
-export const deleteProfile = (token: string, id: string) =>
-  api('DELETE', '/api/store/profiles/' + encodeURIComponent(id), token)
-export const putState = (token: string, state: Partial<StoreState>) => api('PUT', '/api/store/state', token, state)
+) => api('PUT', '/api/store/profiles/' + encodeURIComponent(id), payload)
+export const deleteProfile = (id: string) =>
+  api('DELETE', '/api/store/profiles/' + encodeURIComponent(id))
+export const putState = (state: Partial<StoreState>) => api('PUT', '/api/store/state', state)

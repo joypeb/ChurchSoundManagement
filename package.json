@@ -4,7 +4,8 @@
   "scripts": {
     "build": "tsc",
     "test": "npm run build && python3 -B -m unittest discover -s tests && node --test tests/*.test.mjs",
-    "start": "npm run build && python3 bridge.py"
+    "start": "npm run build && python3 -B launcher.py",
+    "release": "npm run build && python3 -B release.py"
   },
   "devDependencies": {
     "playwright": "1.66.0",

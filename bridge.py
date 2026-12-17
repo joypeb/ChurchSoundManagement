@@ -10,7 +10,13 @@ import struct
 import subprocess
 import sys
 import threading
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import webbrowser
+import http.server
+from contextlib import ExitStack, suppress
+from http.cookies import SimpleCookie, CookieError
+from http.server import BaseHTTPRequestHandler
+from launcher import proof, publish, SECRET
+from network import adapters
 from pathlib import Path
 from time import monotonic
 
@@ -29,6 +35,7 @@ STATIC_FILES = {
     '/index.html': ('index.html', 'text/html; charset=utf-8'),
     '/inputs.html': ('index.html', 'text/html; charset=utf-8'),
     '/app.css': ('app.css', 'text/css; charset=utf-8'),
+    '/dist/qr.js': ('dist/qr.js', 'text/javascript; charset=utf-8'),
     '/dist/app.js': ('dist/app.js', 'text/javascript; charset=utf-8'),
     '/dist/editor.js': ('dist/editor.js', 'text/javascript; charset=utf-8'),
     '/dist/inputs.js': ('dist/inputs.js', 'text/javascript; charset=utf-8'),
@@ -322,9 +329,11 @@ def identify(sock, ip, timeout=3):
     sock.send(osc('/xinfo'))
     prefix = osc('/xinfo', ',ssss')
     while monotonic() < end:
-        sock.settimeout(max(.001, end - monotonic()))
+        sock.settimeout(min(.25, max(.001, end - monotonic())))
         try:
             packet = sock.recv(1024)
+        except socket.timeout:
+            continue
         except (TimeoutError, ConnectionRefusedError, ConnectionResetError):
             break
         if not packet.startswith(prefix):
@@ -351,14 +360,21 @@ def levels(packet):
 
 
 def meters(sock, send):
-    sock.settimeout(3)
+    sock.settimeout(.25)
+    deadline = monotonic() + 3
     refresh = display = 0
     while True:
         now = monotonic()
         if now >= refresh:
             sock.send(osc('/meters', ',s', '/meters/1'))
             refresh = now + 8
-        packet = sock.recv(2048)
+        try:
+            packet = sock.recv(2048)
+        except socket.timeout:
+            if monotonic() >= deadline:
+                return
+            continue
+        deadline = monotonic() + 3
         if now >= display and (values := levels(packet)):
             send(values)
             display = now + .1
@@ -377,18 +393,191 @@ def audio(kind, target):
         return '장치 조회 실패' if kind == 'devices' else '장치 열기 실패'
 
 
+class ThreadingHTTPServer(http.server.ThreadingHTTPServer):
+    def __init__(self, *args):
+        self.lock = threading.RLock()
+        self.sessions = {}
+        self.link = None
+        self.pair = None
+        self.last_pin = None
+        self.streams = {}
+        self.stopping = False
+        super().__init__(*args)
+
+    def issue_link(self):
+        with self.lock:
+            value = secrets.token_urlsafe(32)
+            self.link = value, monotonic() + 120
+            return value
+
+    def role(self, sid):
+        role, until = self.sessions.get(sid, (None, 0))
+        return role if monotonic() < until else None
+
+    def service_actions(self):
+        with self.lock:
+            for sid in list(self.sessions):
+                if not self.role(sid):
+                    del self.sessions[sid]
+            for conn, (sid, udp) in list(self.streams.items()):
+                if self.stopping or (sid and not self.role(sid)):
+                    with suppress(OSError):
+                        conn.shutdown(socket.SHUT_RDWR)
+                    udp.close()
+                    del self.streams[conn]
+
+    def exchange(self, data, local):
+        now = monotonic()
+        if 'launch' in data:
+            if not local or not self.link or now >= self.link[1] or data['launch'] != self.link[0]:
+                return
+            self.link = None
+            role = 'local'
+        else:
+            if not self.pair or now >= self.until:
+                return
+            key = 'pin' if 'pin' in data else 'qr'
+            value = data.get(key)
+            if key == 'pin' and (not isinstance(value, str) or not re.fullmatch('[0-9]{6}', value)):
+                return
+            if value != self.pair[key]:
+                self.failures += 1
+                if self.failures >= 5:
+                    self.pair = None
+                return
+            self.pair = None
+            role = 'remote'
+        sid = secrets.token_urlsafe(32)
+        self.sessions[sid] = role, now + 43200
+        return sid
+
+    def pairing(self, renew, addresses):
+        bound = self.server_address[0] if hasattr(self, 'https_host') else None
+        if bound == '0.0.0.0':
+            bound = None
+        if not addresses or (bound and bound not in addresses):
+            return dict(addresses=addresses, bound=bound)
+        if renew or not self.pair or monotonic() >= self.until:
+            pin = self.last_pin
+            while pin == self.last_pin:
+                pin = f'{secrets.randbelow(1000000):06}'
+            self.last_pin = pin
+            self.pair = dict(pin=pin, qr=secrets.token_urlsafe(24))
+            self.until = monotonic() + 300
+            self.failures = 0
+        return dict(self.pair, addresses=addresses, bound=bound)
+
+
 class Handler(BaseHTTPRequestHandler):
     timeout = 5
+    protocol_version = 'HTTP/1.1'
+    challenge = None
+
+    def log_message(self, *args):
+        pass
+
+    @property
+    def local(self):
+        return self.client_address[0] in ('127.0.0.1', '::1', '::ffff:127.0.0.1') and self.dest == '127.0.0.1'
+
+    def parse_request(self):
+        if not super().parse_request():
+            return False
+        self.close_connection = self.command != 'PROVE'
+        self.dest, port = self.connection.getsockname()[:2]
+        self.secure = isinstance(self.connection, ssl.SSLSocket)
+        hosts = [f'{self.dest}:{port}'] if self.dest == '127.0.0.1' or self.dest in adapters() else []
+        if self.secure and hosts and self.dest == self.server.server_address[0] and hasattr(self.server, 'https_host'):
+            hosts.append(f'{self.server.https_host}:{port}')
+        host = self.headers.get('Host')
+        origin = ('https://' if self.secure else 'http://') + str(host)
+        origins = self.headers.get_all('Origin', [])
+        required = self.command != 'GET' and ('Cookie' in self.headers or self.path == '/api/exchange')
+        if (host not in hosts or self.headers.get_all('Host') != [host] or
+                (origins != [origin] and (origins or required)) or
+                'Transfer-Encoding' in self.headers or len(self.headers.get_all('Content-Length', [])) > 1):
+            self.send_error(403)
+            return False
+        if self.server.stopping:
+            self.send_error(503)
+            return False
+        cookie = SimpleCookie()
+        with suppress(CookieError):
+            cookie.load(self.headers.get('Cookie', ''))
+        self.sid = cookie['sid'].value if 'sid' in cookie else ''
+        with self.server.lock:
+            self.role = self.server.role(self.sid)
+        if self.role == 'local' and not self.local:
+            self.role = None
+        return True
+
+    def do_PROVE(self):
+        if not self.local or self.path != '/' or self.headers.get('Content-Length') != '64':
+            return self.send_error(403)
+        value = self.rfile.read(64).decode('ascii', 'ignore')
+        if not re.fullmatch('[0-9a-f]{64}', value):
+            return self.send_error(400)
+        s = self.server
+        if not self.challenge:
+            nonce = secrets.token_hex(32)
+            self.challenge = proof(s.secret, 'launcher', value, nonce)
+            return self._send_json(200, dict(nonce=nonce, proof=proof(s.secret, 'bridge', value, nonce)))
+        expected, self.challenge = self.challenge, None
+        if not secrets.compare_digest(expected, value):
+            return self.send_error(403)
+        self._send_json(200, dict(launch=s.issue_link()))
+
+    def _session_request(self, kind):
+        s = self.server
+        if kind != 'exchange' and self.role != 'local':
+            return self.send_error(403)
+        try:
+            data = self._read_json(4096)
+        except ValueError:
+            return self.send_error(400)
+        addresses = adapters(names=True) if kind == 'pair' else None
+        with s.lock:
+            if s.stopping:
+                return self.send_error(503)
+            if kind == 'exchange':
+                sid = s.exchange(data, self.local)
+                if not sid:
+                    return self.send_error(401)
+                return self._send_json(200, s.role(sid), sid)
+            if s.role(self.sid) != 'local':
+                return self.send_error(403)
+            if kind == 'pair':
+                return self._send_json(200, s.pairing(data.get('new'), addresses))
+            if kind == 'revoke':
+                s.sessions = {k:v for k,v in s.sessions.items() if v[0] == 'local'}
+                s.service_actions()
+                return self._send_json(200, {})
+            s.stopping = True
+            s.sessions.clear()
+            s.link = s.pair = None
+        with STORE_LOCK:
+            try:
+                self._send_json(200, {})
+            finally:
+                s.service_actions()
+                threading.Thread(target=s.shutdown).start()
 
     def _authorized(self):
+        if self.role:
+            return True
+        if 'Cookie' in self.headers:
+            return False
         token = getattr(self.server, 'token', '')
         return bool(token) and secrets.compare_digest(
             self.headers.get('Authorization', '').encode(), b'Bearer ' + token.encode()
         )
 
-    def _send_json(self, status, data):
+    def _send_json(self, status, data, sid=None):
         payload = json.dumps(data, ensure_ascii=False).encode('utf-8')
         self.send_response(status)
+        if sid:
+            cookie = f'sid={sid}; HttpOnly; SameSite=Strict; Path=/; Max-Age=43200'
+            self.send_header('Set-Cookie', cookie + ('; Secure' if self.secure else ''))
         self.send_header('Content-Type', 'application/json; charset=utf-8')
         self.send_header('Cache-Control', 'no-store')
         self.send_header('Content-Length', str(len(payload)))
@@ -409,6 +598,8 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         path = self.path.split('?', 1)[0]
+        if path == '/api/session':
+            return self._send_json(200, self.role)
         if path.startswith('/api/'):
             if not self._authorized():
                 return self.send_error(401)
@@ -424,6 +615,10 @@ class Handler(BaseHTTPRequestHandler):
         if not entry:
             return self.send_error(404)
         rel, mime = entry
+        if not self.local and not self.role:
+            if rel != 'index.html':
+                return self.send_error(403)
+            rel = 'pair.html'
         try:
             content = Path(__file__).parent.joinpath(rel).read_bytes()
         except FileNotFoundError:
@@ -431,6 +626,8 @@ class Handler(BaseHTTPRequestHandler):
         except OSError:
             return self.send_error(500)
         self.send_response(200)
+        self.send_header('Cache-Control', 'no-store')
+        self.send_header('Content-Length', str(len(content)))
         self.send_header('Content-Type', mime)
         self.end_headers()
         self.wfile.write(content)
@@ -443,6 +640,8 @@ class Handler(BaseHTTPRequestHandler):
             if path == '/api/store/state':
                 body = self._read_json(4096)
                 with STORE_LOCK:
+                    if self.server.stopping:
+                        return self.send_error(503)
                     store = load_store()
                     for key in ('lastRoomId', 'lastProfileId'):
                         if key in body:
@@ -461,6 +660,8 @@ class Handler(BaseHTTPRequestHandler):
                 if not isinstance(select, bool):
                     raise ValueError('select 값이 올바르지 않습니다.')
                 with STORE_LOCK:
+                    if self.server.stopping:
+                        return self.send_error(503)
                     store = load_store()
                     store['rooms'][rid] = {'id': rid, 'room': clean_room}
                     if select:
@@ -476,6 +677,8 @@ class Handler(BaseHTTPRequestHandler):
                 if not isinstance(select, bool):
                     raise ValueError('select 값이 올바르지 않습니다.')
                 with STORE_LOCK:
+                    if self.server.stopping:
+                        return self.send_error(503)
                     store = load_store()
                     store['profiles'][pid] = clean_profile
                     if select:
@@ -497,6 +700,8 @@ class Handler(BaseHTTPRequestHandler):
                 if not ID_RE.fullmatch(rid):
                     raise ValueError('공간 식별자가 올바르지 않습니다.')
                 with STORE_LOCK:
+                    if self.server.stopping:
+                        return self.send_error(503)
                     store = load_store()
                     if rid not in store['rooms']:
                         return self._send_json(404, {'error': '저장된 배치를 찾을 수 없습니다.'})
@@ -512,6 +717,8 @@ class Handler(BaseHTTPRequestHandler):
                 if not ID_RE.fullmatch(pid):
                     raise ValueError('예배 프로필 식별자가 올바르지 않습니다.')
                 with STORE_LOCK:
+                    if self.server.stopping:
+                        return self.send_error(503)
                     store = load_store()
                     if pid not in store['profiles']:
                         return self._send_json(404, {'error': '저장된 예배 프로필을 찾을 수 없습니다.'})
@@ -526,6 +733,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._send_json(500, {'error': str(err)})
 
     def do_POST(self):
+        if self.path in ('/api/exchange','/api/pair','/api/revoke','/api/shutdown'):
+            return self._session_request(self.path[5:])
         if not self._authorized():
             return self.send_error(401)
         kind = self.path.removeprefix('/api/')
@@ -540,12 +749,16 @@ class Handler(BaseHTTPRequestHandler):
         except (ValueError, KeyError, TypeError):
             return self.send_error(400)
         self.send_response(200)
+        self.send_header('Connection', 'close')
         self.send_header('Content-Type', 'application/x-ndjson')
         self.send_header('Cache-Control', 'no-store')
         self.end_headers()
 
         def send(value):
-            self.wfile.write(json.dumps(value).encode() + b'\n')
+            with self.server.lock:
+                if self.server.stopping or (self.role and not self.server.role(self.sid)):
+                    raise ConnectionAbortedError
+                self.wfile.write(json.dumps(value).encode() + b'\n')
 
         try:
             if kind != 'x32':
@@ -553,6 +766,9 @@ class Handler(BaseHTTPRequestHandler):
                 return
             with socket.socket(type=socket.SOCK_DGRAM) as sock:
                 try:
+                    self.connection.settimeout(.2)
+                    with self.server.lock:
+                        self.server.streams[self.connection] = (self.sid if self.role else None, sock)
                     status = identify(sock, ip)
                 except OSError:
                     status = '응답 없음'
@@ -561,19 +777,49 @@ class Handler(BaseHTTPRequestHandler):
                     meters(sock, send)
         except OSError:
             return
+        finally:
+            with self.server.lock:
+                self.server.streams.pop(self.connection, None)
+
+
+def main(args, port=8000):
+    with ExitStack() as stack:
+        if not args:
+            server = stack.enter_context(ThreadingHTTPServer(('0.0.0.0', port), Handler))
+            server.secret = publish()
+            try:
+                server.serve_forever(.1)
+            finally:
+                if SECRET.exists() and SECRET.read_bytes() == server.secret:
+                    SECRET.unlink()
+            return
+
+        host, cert, key = args
+        context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        context.load_cert_chain(cert, key)
+
+        def listen(address, handler, server_type):
+            listener = stack.enter_context(server_type(address, handler))
+            listener.socket = context.wrap_socket(listener.socket, server_side=True, do_handshake_on_connect=False)
+            return listener
+
+        server = listen((host, port), Handler, ThreadingHTTPServer)
+        server.https_host = host
+        server.token = os.environ.get('BRIDGE_TOKEN', '')
+        server.secret = secrets.token_bytes(32)
+        # 사설 주소에만 바인딩한 경우에도 같은 세션 저장소로 루프백 요청을 처리한다.
+        if server.server_address[0] not in ('127.0.0.1', '0.0.0.0'):
+            local = listen(('127.0.0.1', server.server_port),
+                           lambda conn, addr, _: Handler(conn, addr, server), http.server.ThreadingHTTPServer)
+            threading.Thread(target=local.serve_forever, args=(.1,), daemon=True).start()
+            stack.callback(local.shutdown)
+
+        name = 'localhost' if host == 'localhost' else '127.0.0.1'
+        url = f'https://{name}:{server.server_port}/#launch={server.issue_link()}'
+        if not webbrowser.open(url):
+            sys.exit('기본 브라우저 설정을 확인하고 HTTPS 연동 프로그램을 다시 실행하세요.')
+        server.serve_forever(.1)
 
 
 if __name__ == '__main__':
-    if len(sys.argv) == 1:
-        server = ThreadingHTTPServer(('127.0.0.1', 8000), Handler)
-        url = 'http://127.0.0.1:8000/'
-    else:
-        host, cert, key = sys.argv[1:]
-        context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
-        context.load_cert_chain(cert, key)
-        server = ThreadingHTTPServer((host, 8000), Handler)
-        server.socket = context.wrap_socket(server.socket, server_side=True)
-        url = f'https://{host}:8000/'
-    server.token = secrets.token_urlsafe(24)
-    print(url, '운영자 인증 코드', server.token, flush=True)
-    server.serve_forever()
+    main(sys.argv[1:])

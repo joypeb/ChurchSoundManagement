@@ -62,7 +62,7 @@ class BridgeTest(unittest.TestCase):
         from unittest.mock import Mock
         sock = Mock()
         sock.recv.side_effect = [bridge.osc('/xinfo', ',ssss', '192.168.0.74', 'desk', 'X32', '4.06'),
-                                 TimeoutError()]
+                                 ConnectionRefusedError()]
         self.assertEqual(bridge.identify(sock, '192.168.0.75'), '응답 없음')
 
     def test_udp(self):
@@ -84,7 +84,7 @@ class BridgeTest(unittest.TestCase):
         self.assertEqual(bridge.levels(packet), [-6.0]*32)
 
     def test_audio(self):
-        """SPEC-002-AC6 SPEC-002-AC7 SPEC-002-AC8 SPEC-002-AC29 SPEC-002-AC39"""
+        """SPEC-004-AC38 SPEC-002-AC6 SPEC-002-AC7 SPEC-002-AC8 SPEC-002-AC29 SPEC-002-AC39"""
         from unittest.mock import MagicMock
         from audio_probe import probe
         sd = MagicMock()
@@ -114,7 +114,7 @@ class BridgeTest(unittest.TestCase):
             sd.RawInputStream.return_value.__exit__.assert_called_once()
 
     def test_audio_process_timeout(self):
-        """SPEC-002-AC7 SPEC-002-AC24 장치 조회와 수신 실패를 구분한다."""
+        """SPEC-004-AC38 SPEC-002-AC7 SPEC-002-AC24 장치 조회와 수신 실패를 구분한다."""
         with patch('bridge.subprocess.run', side_effect=bridge.subprocess.TimeoutExpired('probe', 3.5)) as run:
             self.assertEqual(bridge.audio('devices', {}), '장치 조회 실패')
             self.assertEqual(bridge.audio('mic', {}), '3초간 데이터 없음')

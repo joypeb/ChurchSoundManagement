@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="ko">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="description" content="방송 PC의 6자리 PIN으로 예배 음향에 연결합니다.">
+<title>태블릿 연결 | 예배 음향</title>
+<style>
+/* Hallmark · app · 기존 예배 음향 화면 · 숫자 PIN */
+/* critique: 네트워크 확인과 코드 입력을 한 화면에 둔다. */
+:root { --ink:#142033; --muted:#52627a; --accent:#1d4ed8; --paper:#fcfdff; --bg:#eef2f7; --face:system-ui,sans-serif }
+html,body { overflow-x:clip }
+body { margin:0; background:var(--bg); color:var(--ink); font:1rem/1.6 var(--face) }
+main { width:min(90%,24rem); margin:clamp(2rem,18vh,12rem) auto }
+h1 { text-wrap:balance; min-width:0; overflow-wrap:break-word }
+p { color:var(--muted) }
+button,input { box-sizing:border-box; display:block; width:100%; min-height:52px; margin:8px 0 16px; border-radius:10px; font:inherit }
+input { border:1px solid var(--muted); text-align:center; background:var(--paper); color:var(--ink); font-size:1.6rem }
+button { border:0; background:var(--accent); color:var(--paper); cursor:pointer }
+button:hover,button:active { background:var(--ink) }
+button:disabled { background:var(--bg); color:var(--muted); cursor:wait }
+:focus-visible { outline:3px solid var(--accent); outline-offset:3px }
+</style>
+<main>
+<h1>태블릿 연결</h1>
+<p id="status" role="status">방송 PC에서 ‘태블릿 연결’을 열고 화면에 표시된 PIN을 입력하세요.</p>
+<form>
+<label>6자리 PIN<input required inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6"></label>
+<button>연결하기</button>
+</form>
+<noscript>브라우저에서 자바스크립트를 켜고 다시 접속하세요.</noscript>
+</main>
+<script>
+const form = document.querySelector('form')
+const message = document.querySelector('#status')
+const qr = new URLSearchParams(location.hash.slice(1)).get('qr')
+history.replaceState(null, '', location.pathname)
+async function connect(data) {
+  form.querySelector('button').disabled = true
+  try {
+    const response = await fetch('/api/exchange', {method:'POST',body:JSON.stringify(data)})
+    if (response.ok) return location.replace('/')
+    message.textContent = '연결할 수 없습니다. 방송 PC의 ‘태블릿 연결’에서 ‘새 코드 발급’을 누르세요.'
+  } catch {
+    message.textContent = '교회 Wi-Fi와 방송 PC의 연결을 확인하고 다시 시도하세요.'
+  }
+  form.querySelector('button').disabled = false
+}
+form.onsubmit = event => {
+  event.preventDefault()
+  connect({pin:form.querySelector('input').value})
+}
+if (qr) connect({qr})
+else fetch('/api/session').then(r => r.json()).then(role => {
+  if (role === 'remote') location.reload()
+}).catch(() => { message.textContent = '교회 Wi-Fi 연결을 확인하세요.' })
+</script>
+</html>
