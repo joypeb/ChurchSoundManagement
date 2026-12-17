@@ -1,0 +1,203 @@
+<!doctype html>
+<html lang="ko">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>예배 음향 · 장치와 입력</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#f4f6fa;color:#202c40;font:15px/1.5 system-ui,sans-serif;--purple:#5643cc}
+header,section,article{background:white;border:1px solid #dfe4ee}
+main,nav{width:min(1120px,94%);margin:auto}
+nav,.bar,.line{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+nav{padding:14px 0}
+h1,h2,h3{margin:0;letter-spacing:-.6px}
+h1,h2{font-size:20px}
+h3{font-size:17px}
+h1,h2,h3,#note{margin-right:auto}
+svg,.primary{background:var(--purple);color:white;border-radius:10px}
+button,input,select{font:inherit;color:inherit;min-height:44px;padding:8px 12px;background:white;border:1px solid #d6dce7;border-radius:9px;min-width:0}
+button,select{cursor:pointer}
+button{font-weight:600}
+button:hover,select:hover{border-color:var(--purple)}
+button:disabled{opacity:.55}
+.bar{margin:24px 0 12px}
+#devices{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}
+article,section{border-radius:15px;padding:18px}
+article{display:grid;gap:12px}
+article input,article select{width:100%}
+small,p,label,#note{color:#596982;font-size:14px}
+p{margin:4px 0 16px}
+b{font-size:13px;border-radius:8px;padding:5px 9px;background:#eeebff;color:var(--purple)}
+.good{background:#e2f7f1;color:#09684e}
+.bad{background:#fff0df;color:#994605}
+section{margin:24px 0}
+section .bar{margin:0 0 6px}
+.row{display:grid;grid-template-columns:64px 1fr 1fr 1fr;align-items:center;gap:16px;padding:9px 14px;border-top:1px solid #edf0f6}
+.head{background:#f5f7fb;color:#5d6a82;font-size:13px;border-radius:8px}
+.custom{grid-column:4}
+.row strong{font:600 15px monospace;color:var(--purple)}
+.level{display:flex;align-items:center;gap:10px;font:13px monospace;color:#4b5870}
+meter{width:100%;height:16px;min-width:0;accent-color:#149e80}
+meter::-webkit-meter-optimum-value{background:#149e80}
+[hidden]{display:none}
+#count{color:var(--purple)}
+@media(max-width:850px){#devices{gap:6px}article,section{padding:10px}.row{gap:8px;padding:8px 4px}}
+@media(max-width:700px){#devices{grid-template-columns:1fr}.head{display:none}.row:not([hidden]):not(.head){grid-template-columns:44px 1fr 1fr}.level{grid-row:2;grid-column:2/4}.custom{grid-column:2/4}.row select{grid-column:3;grid-row:1}nav #note{order:5;width:100%}h1{font-size:17px}}
+</style>
+<header><nav>
+<svg width="36" height="36" viewBox="0 0 36 36" aria-hidden="true"><path d="M8 16v4m5-9v14m5-19v24m5-18v12m5-9v6" stroke="white" stroke-width="2.5" stroke-linecap="round"/></svg>
+<h1>예배 음향 · 장치와 입력</h1>
+<span id="note" role="status">이 브라우저에 설정 1개 저장</span>
+<button id="load">불러오기</button><button class="primary" id="save">설정 저장</button>
+</nav></header>
+<main>
+<div class="bar"><h2>장치 연결 <span id="ready" aria-live="polite"></span></h2><b>모의 환경</b><button id="check">전체 다시 확인</button></div>
+<p>실제 장비와 통신하지 않습니다. 각 장치의 모의 상태를 바꿔 연결 문제를 시험하세요.</p>
+<div id="devices"></div>
+<section>
+<div class="bar"><h2>X32 입력 채널</h2><strong id="count" aria-live="polite"></strong>
+<select id="filter" aria-label="채널 필터"><option>전체 채널</option><option>할당됨</option><option>미할당</option></select></div>
+<p>피아노는 메인 피아노를 연주하고, 세컨 피아노는 연주에 음을 채워 줍니다.<br>미할당 채널은 개별 분석에서 제외합니다. X32 미터는 USB 개별 오디오 수신 여부를 나타내지 않습니다.</p>
+<div class="row head"><span>CH</span><span>입력 이름</span><span>X32 미터 (dBFS)</span><span>역할</span></div>
+<div id="rows"></div><p id="empty" hidden>조건에 맞는 채널이 없습니다.</p>
+</section>
+</main>
+<script>
+const $ = id => document.getElementById(id)
+const devices = [
+ ['X32','네트워크 제어','192.168.0.32','연결됨','응답 없음','주소와 같은 네트워크 사용 여부를 확인하세요.'],
+ ['USB 오디오','방송 PC 입력','X-USB · 입력 1/2','수신 중','신호 없음','USB 입력 선택과 방송 버스 경로를 확인하세요.'],
+ ['UMIK-1','객석 측정','miniDSP UMIK-1','수신 중','장치 없음','USB 연결과 마이크 권한을 확인하세요.']
+]
+const targets = devices.map(([name,role,target,ok,fail,help],i)=>{
+ const card=document.createElement('article')
+ card.innerHTML=`<div class="line"><h3>${name}</h3><b></b></div>
+ <label>${role}<input required maxlength="64" value="${target}" aria-label="${name} 연결 대상"></label>
+ <select aria-label="${name} 모의 상태"><option>모의 · ${ok}</option><option>모의 · ${fail}</option></select>
+ <small></small>`
+ $('devices').append(card)
+ card.querySelector('select').onchange=check
+ const input=card.querySelector('input')
+ input.pattern='.*\\S.*'
+ input.oninput=check
+ return input
+})
+const roles=['미할당','리드 보컬','서브 보컬','어쿠스틱 기타','일렉 기타','베이스','피아노','세컨 피아노','드럼','기타 입력']
+const channels=Array.from({length:32},(_,i)=>{
+ const n=String(i+1).padStart(2,'0')
+ const row=document.createElement('div')
+ row.className='row'
+ row.innerHTML=`<strong>${n}</strong><input maxlength="40" aria-label="CH ${n} 입력 이름" placeholder="입력 ${n}">
+ <div class="level"><meter min="-60" max="0" aria-label="CH ${n} 모의 레벨"></meter><span></span></div>
+ <select aria-label="CH ${n} 역할">${roles.map(r=>`<option>${r}</option>`).join('')}</select>
+ <input class="custom" hidden maxlength="40" aria-label="CH ${n} 직접 입력할 역할명" placeholder="역할명 입력 · 예: 바이올린">`
+ $('rows').append(row)
+ const role=row.querySelector('select'), name=row.querySelector('input')
+ name.value=['인도자','싱어 A','싱어 B','A.GTR','Bass','Piano L','Piano R','Kick'][i]||''
+ role.selectedIndex=[1,2,2,3,5,6,6][i]||0
+ const custom=row.querySelector('.custom')
+ role.onchange=()=>{
+  filter()
+  if(!custom.hidden) custom.focus()
+ }
+ custom.oninput=filter
+ custom.onblur=filter
+ return {row,name,role,custom,meter:row.querySelector('meter'),value:row.querySelector('span')}
+})
+function filter(){
+ const mode=$('filter').selectedIndex
+ let count=0, visible=0
+ for(const {row,role,custom} of channels){
+  custom.hidden=role.value!=='기타 입력'
+  const assigned=role.selectedIndex>0&&(custom.hidden||custom.value.trim()!=='')
+  if(assigned) count++
+  const editing=!custom.hidden&&(document.activeElement===custom||document.activeElement===role)
+  row.hidden=!editing&&((mode===1&&!assigned)||(mode===2&&assigned))
+  if(!row.hidden) visible++
+ }
+ $('count').textContent=count+' / 32 할당'
+ $('empty').hidden=visible>0
+}
+let connected=false, timer
+function levels(){
+ channels.forEach(({meter,value},i)=>{
+  const signal=connected&&i<8
+  meter.hidden=!signal
+  meter.value=-12-Math.floor(Math.random()*22)
+  value.textContent=!connected?'확인 불가':signal?meter.value:'신호 없음'
+ })
+}
+function check(){
+ clearTimeout(timer)
+ connected=false
+ levels()
+ $('ready').textContent='확인 중…'
+ for(const card of $('devices').children){
+  card.querySelector('b').textContent='…'
+  card.querySelector('b').className=''
+  card.querySelector('small').textContent='연결 확인 중'
+ }
+ timer=setTimeout(()=>{
+  let total=0
+  targets.forEach((input,i)=>{
+   const card=input.closest('article'), badge=card.querySelector('b')
+   const valid=input.validity.valid
+   const ok=valid&&card.querySelector('select').selectedIndex===0
+   if(i===0) connected=ok
+   if(ok) total++
+   badge.className=ok?'good':'bad'
+   badge.textContent=!valid?'대상 없음':devices[i][ok?3:4]
+   card.querySelector('small').textContent=!valid?'연결 대상을 입력하세요.':!ok?devices[i][5]:['채널 이름과 미터 확인 가능','방송 좌우 입력 예시 · 실제 경로 미확인','객석 측정 신호 확인 가능'][i]
+  })
+  $('ready').textContent=total+' / 3'
+  levels()
+ },450)
+}
+const key='worship-inputs-v1'
+$('save').onclick=()=>{
+ const missing=channels.find(c=>!c.custom.hidden&&!c.custom.value.trim())
+ if(missing){
+  $('filter').selectedIndex=0
+  filter()
+  missing.custom.focus()
+  $('note').textContent='기타 입력의 역할명을 입력하세요.'
+  return
+ }
+ if(targets.some(t=>!t.reportValidity())) return
+ try{
+  localStorage.setItem(key,JSON.stringify({devices:targets.map(t=>t.value.trim()),channels:channels.map(c=>[c.name.value,c.role.value,c.custom.hidden?'':c.custom.value.trim()])}))
+  $('note').textContent='이 브라우저에 저장했습니다.'
+ }catch{$('note').textContent='브라우저 저장 공간을 확인하세요.'}
+}
+$('load').onclick=()=>{
+ try{
+  const data=JSON.parse(localStorage.getItem(key))
+  if(!data){$('note').textContent='저장된 설정이 없습니다.';return}
+  if(Array.isArray(data.channels)){
+   for(const channel of data.channels){
+    if(!Array.isArray(channel)) continue
+    if(channel[1]==='건반') channel[1]='피아노'
+    if(['설교','사회'].includes(channel[1])) channel[1]='미할당'
+   }
+  }
+  if(!Array.isArray(data.devices)||data.devices.length!==3||!data.devices.every(t=>typeof t==='string'&&t.trim()&&t.length<=64&&!/[\r\n]/.test(t))||
+    !Array.isArray(data.channels)||data.channels.length!==32||!data.channels.every(c=>Array.isArray(c)&&typeof c[0]==='string'&&c[0].length<=40&&roles.includes(c[1])&&
+     (c[2]===undefined||(typeof c[2]==='string'&&c[2].length<=40)))) throw Error()
+  targets.forEach((t,i)=>t.value=data.devices[i])
+  channels.forEach((c,i)=>[c.name.value,c.role.value,c.custom.value='']=data.channels[i])
+  $('filter').selectedIndex=0
+  filter()
+  check()
+  $('note').textContent='저장한 설정을 불러왔습니다.'
+ }catch{$('note').textContent='저장된 설정을 읽을 수 없습니다.'}
+}
+$('filter').onchange=filter
+$('check').onclick=check
+document.addEventListener('input',e=>{
+ if(e.target.matches('input, #rows select')) $('note').textContent='저장하지 않은 변경 사항'
+})
+filter()
+check()
+if(!matchMedia('(prefers-reduced-motion: reduce)').matches) setInterval(levels,700)
+</script>
+</html>

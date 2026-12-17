@@ -3,8 +3,8 @@
   "type": "module",
   "scripts": {
     "build": "tsc",
-    "test": "npm run build && node --test tests/*.test.mjs",
-    "start": "npm run build && python3 -m http.server 8000 --bind 127.0.0.1"
+    "test": "npm run build && python3 -B -m unittest discover -s tests && node --test tests/*.test.mjs",
+    "start": "npm run build && python3 bridge.py"
   },
   "devDependencies": {
     "playwright": "1.66.0",
