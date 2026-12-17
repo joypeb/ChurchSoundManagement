@@ -825,7 +825,7 @@
 
             <rect x="360" y="180" width="212" height="124" rx="8" fill="#f0f4f8" stroke="#b8c4d0" stroke-width="1.5" />
             <text x="374" y="202" fill="#1c2530" font-size="12" font-weight="700">audio_probe.py (서브프로세스)</text>
-            <text x="374" y="222" fill="#526071" font-size="11">• 요청마다 실행 (3초 타임아웃)</text>
+            <text x="374" y="222" fill="#526071" font-size="11">• 요청마다 실행 (3초 수신 판정)</text>
             <text x="374" y="240" fill="#526071" font-size="11">• PortAudio 장치 목록 매번 갱신</text>
             <text x="374" y="258" fill="#526071" font-size="11">• RawInputStream 프레임 도착 판정</text>
             <text x="374" y="276" fill="#166534" font-size="11" font-weight="700">• 오디오 버퍼 폐기, 상태 문자열만 반환</text>
@@ -884,15 +884,15 @@
           <li class="story-item">
             <div class="story-head">
               <span class="story-title">1) 방송 PC 기동, 인증 경계, 읽기 전용 API 화이트리스트</span>
-              <span class="file-ref">bridge.py:82-119, 136-149</span>
+              <span class="file-ref">bridge.py:82-128, 145-158</span>
             </div>
             <p>
-              <code>bridge.py</code>는 시작 시 <code>secrets.token_urlsafe(24)</code>로 재시작 전까지 유효한 운영자 인증 코드를 생성하고(<code>bridge.py:147-148</code>),
-              인수가 없으면 <code>127.0.0.1:8000</code>, 호스트·인증서·키를 받으면 TLS 서버로 열린다(<code>bridge.py:137-146</code>).
-              모든 <code>POST</code> 요청은 먼저 <code>secrets.compare_digest</code>로 Bearer 토큰을 검증해 실패 시 <code>401</code>을 반환한다(<code>bridge.py:93-95</code>).
-              이어 <code>/api/</code> 뒤 경로가 <code>devices</code>, <code>usb</code>, <code>mic</code>, <code>x32</code> 중 하나가 아니면 <code>403</code>으로 거부해 X32 설정 변경 경로를 원천 차단한다(<code>bridge.py:96-98</code>).
-              요청 본문은 4096바이트 이하 JSON 객체로 제한하고, X32 요청은 <code>ipaddress.IPv4Address</code> 정규 문자열과 정확히 일치할 때만 통과시킨다(<code>bridge.py:99-111</code>).
-              응답은 <code>application/x-ndjson</code>과 <code>Cache-Control: no-store</code>로 줄 단위 스트리밍한다(<code>bridge.py:112-119</code>).
+              <code>bridge.py</code>는 시작 시 <code>secrets.token_urlsafe(24)</code>로 재시작 전까지 유효한 운영자 인증 코드를 생성하고(<code>bridge.py:156-157</code>),
+              인수가 없으면 <code>127.0.0.1:8000</code>, 호스트·인증서·키를 받으면 TLS 서버로 열린다(<code>bridge.py:146-155</code>).
+              모든 <code>POST</code> 요청은 먼저 <code>secrets.compare_digest</code>로 Bearer 토큰을 검증해 실패 시 <code>401</code>을 반환한다(<code>bridge.py:102-104</code>).
+              이어 <code>/api/</code> 뒤 경로가 <code>devices</code>, <code>usb</code>, <code>mic</code>, <code>x32</code> 중 하나가 아니면 <code>403</code>으로 거부해 X32 설정 변경 경로를 원천 차단한다(<code>bridge.py:105-107</code>).
+              요청 본문은 4096바이트 이하 JSON 객체로 제한하고, X32 요청은 <code>ipaddress.IPv4Address</code> 정규 문자열과 정확히 일치할 때만 통과시킨다(<code>bridge.py:108-120</code>).
+              응답은 <code>application/x-ndjson</code>과 <code>Cache-Control: no-store</code>로 줄 단위 스트리밍한다(<code>bridge.py:121-128</code>).
             </p>
             <div>
               <span class="ac-tag">SPEC-002-AC1</span>
@@ -906,10 +906,10 @@
           <li class="story-item">
             <div class="story-head">
               <span class="story-title">2) X32 제어 식별과 지연 응답 분리, 32채널 dBFS 미터 스트리밍</span>
-              <span class="file-ref">bridge.py:17-66, 124-131</span>
+              <span class="file-ref">bridge.py:17-66, 133-140</span>
             </div>
             <p>
-              X32 연결 확인 요청이 들어오면 <code>bridge.py:124</code>는 매번 새 UDP 소켓(<code>socket.SOCK_DGRAM</code>)을 만든다.
+              X32 연결 확인 요청이 들어오면 <code>bridge.py:133</code>는 매번 새 UDP 소켓(<code>socket.SOCK_DGRAM</code>)을 만든다.
               요청마다 임시 수신 포트가 달라지므로 이전 요청의 늦은 응답이 새 요청으로 섞이지 않는다.
               <code>identify()</code>(<code>bridge.py:21-44</code>)는 <code>sock.connect((ip, 10023))</code> 후 <code>/xinfo</code>를 전송하고 3초 안에
               <code>/xinfo ,ssss</code> 응답의 첫 필드가 요청한 IP와 같고 세 번째 필드가 X32 모델(<code>X32</code>, <code>X32C</code>, <code>X32P</code>, <code>X32RACK</code>, <code>X32CORE</code>)인지 확인해
@@ -928,16 +928,16 @@
           <li class="story-item">
             <div class="story-head">
               <span class="story-title">3) 오디오 장치 목록 갱신과 원본 미전송 수신 확인</span>
-              <span class="file-ref">bridge.py:69-78 · audio_probe.py:6-42</span>
+              <span class="file-ref">bridge.py:69-79 · audio_probe.py:7-43</span>
             </div>
             <p>
-              <code>bridge.py:69-78</code>의 <code>audio()</code>는 <code>devices</code>·<code>usb</code>·<code>mic</code> 요청마다
-              <code>audio_probe.py</code>를 새 서브프로세스로 실행하고 3초 타임아웃을 건다.
+              <code>bridge.py:69-79</code>의 <code>audio()</code>는 <code>devices</code>·<code>usb</code>·<code>mic</code> 요청마다
+              <code>audio_probe.py</code>를 새 프로세스로 실행한다. 초기화 시간을 포함해 3초 이내에 들어온 프레임만 인정한다.
               이렇게 하면 USB 장치를 뺐다 꽂아도 PortAudio 장치 목록이 즉시 새로고침되고, 드라이버 열기 지연이 서버 전체를 붙잡지 못한다.
-              <code>audio_probe.py:6-21</code>은 입력 채널이 있는 장치만 <code>호스트API · 장치명</code> 키로 수집하고, 장치 존재 여부와 좌우 입력 번호(1~최대 입력, 서로 다른 정수)를 검증한다.
-              이어 <code>RawInputStream(dtype='float32')</code> 콜백(<code>audio_probe.py:24-30</code>)은 언더플로우 없이 기대 바이트 길이의 프레임이 도착하면
+              <code>audio_probe.py:7-22</code>은 입력 채널이 있는 장치만 <code>호스트API · 장치명</code> 키로 수집하고, 장치 존재 여부와 좌우 입력 번호(1~최대 입력, 서로 다른 정수)를 검증한다.
+              이어 <code>RawInputStream(dtype='float32')</code> 콜백(<code>audio_probe.py:25-31</code>)은 언더플로우 없이 기대 바이트 길이의 프레임이 도착하면
               <code>Event.set()</code>만 호출하고 오디오 샘플은 폐기한다. 따라서 무음이어도 프레임이 들어오면 <code>수신 중</code>이 되며,
-              오디오 원본은 절대 밖으로 나가지 않는다. 예외는 <code>권한 거부</code>, <code>장치 점유</code>, <code>장치 열기 실패</code>, <code>3초간 데이터 없음</code>으로 분류한다(<code>audio_probe.py:31-37</code>).
+              오디오 원본은 절대 밖으로 나가지 않는다. 예외는 <code>권한 거부</code>, <code>장치 점유</code>, <code>장치 열기 실패</code>, <code>3초간 데이터 없음</code>으로 분류한다(<code>audio_probe.py:32-38</code>).
             </p>
             <div>
               <span class="ac-tag">SPEC-002-AC6</span>
@@ -951,15 +951,15 @@
           <li class="story-item">
             <div class="story-head">
               <span class="story-title">4) 브라우저 요청 제어, 상태 표시, 3초 미터 만료</span>
-              <span class="file-ref">src/inputs.ts:52-211</span>
+              <span class="file-ref">src/inputs.ts:52-213</span>
             </div>
             <p>
               브라우저는 <code>validIP()</code>(<code>src/inputs.ts:55-58</code>)로 공백·선행 0 없는 0~255 네 옥텟만 허용하고,
               주소 입력만으로는 요청을 보내지 않는다(<code>src/inputs.ts:106</code>에서 편집 시 <code>reset(kind)</code>만 호출해 해당 대상만 <code>미확인</code>으로 초기화).
-              <code>check(kind)</code>(<code>src/inputs.ts:194-209</code>)는 입력 오류·장치 없음·인증 필요를 먼저 가려낸 뒤 <code>확인 중</code>을 즉시 표시하고
-              <code>request()</code>(<code>src/inputs.ts:128-192</code>)를 호출한다.
+              <code>check(kind)</code>(<code>src/inputs.ts:196-211</code>)는 입력 오류·장치 없음·인증 필요를 먼저 가려낸 뒤 <code>확인 중</code>을 즉시 표시하고
+              <code>request()</code>(<code>src/inputs.ts:128-194</code>)를 호출한다.
               <code>request()</code>는 대상별 <code>AbortController</code> 맵(<code>src/inputs.ts:52, 129-131</code>)으로 이전 요청을 중단하고,
-              3초 응답 타임아웃 시 <code>연동 프로그램 연결 실패</code>를 표시한다.
+              응답 헤더가 3초 안에 오지 않거나 헤더 이후 4초간 결과가 없으면 <code>연동 프로그램 연결 실패</code>를 표시한다.
               결과가 확정되면 <code>state()</code>(<code>src/inputs.ts:79-93</code>)가 초 단위 완료 시각을 붙이고 실패 대상의 버튼을 <code>재시도</code>로 바꾼다.
               또한 100ms 주기 타이머(<code>src/inputs.ts:110-116</code>)가 마지막 미터 수신 후 3초가 지난 채널을 자동으로 <code>확인 불가</code>로 되돌린다.
             </p>
@@ -979,7 +979,7 @@
           <li class="story-item">
             <div class="story-head">
               <span class="story-title">5) 32개 입력 채널 역할 편집, 필터, 안전한 저장·복원</span>
-              <span class="file-ref">src/inputs.ts:2-50, 59-77, 213-266</span>
+              <span class="file-ref">src/inputs.ts:2-50, 59-77, 215-268</span>
             </div>
             <p>
               화면 초기화 시 10개 고정 역할 선택지(<code>src/inputs.ts:2-13</code>)와 32개 채널 행(<code>src/inputs.ts:19-37</code>)을 만들어
@@ -988,10 +988,10 @@
               <code>filter()</code>(<code>src/inputs.ts:39-48</code>)는 <code>기타 입력</code>의 공백 제거 값이 비어 있으면 <code>미할당</code>으로 계산하고
               전체·할당됨·미할당 필터와 개수를 갱신한다.
               <code>settings()</code>(<code>src/inputs.ts:59-66</code>)는 연결 상태·완료 시각·미터 값을 아예 포함하지 않으며,
-              <code>save</code>(<code>src/inputs.ts:231-243</code>)는 <code>validate(data, true)</code> 통과 후에만 <code>localStorage</code>에 기록해 실패 시 기존 저장본을 보존한다.
-              최초 진입 시 자동 불러오기는 없고, <code>load</code>(<code>src/inputs.ts:244-266</code>)는 검증 통과 후에만 UI에 반영(실패 시 편집 중 내용 보존)하며,
+              <code>save</code>(<code>src/inputs.ts:233-245</code>)는 <code>validate(data, true)</code> 통과 후에만 <code>localStorage</code>에 기록해 실패 시 기존 저장본을 보존한다.
+              최초 진입 시 자동 불러오기는 없고, <code>load</code>(<code>src/inputs.ts:246-268</code>)는 검증 통과 후에만 UI에 반영(실패 시 편집 중 내용 보존)하며,
               현재 목록에 없는 장치는 <code>options()</code>(<code>src/inputs.ts:71-77</code>)가 원래 이름으로 유지해 다른 장치로 대체하지 않고 <code>장치 없음</code>을 표시하게 한 뒤
-              <code>kinds.forEach(check)</code>(<code>src/inputs.ts:262</code>)로 세 연결 확인을 즉시 시작한다.
+              <code>kinds.forEach(check)</code>(<code>src/inputs.ts:264</code>)로 세 연결 확인을 즉시 시작한다.
             </p>
             <div>
               <span class="ac-tag">SPEC-002-AC11~21</span>
@@ -1021,8 +1021,13 @@
               </tr>
               <tr>
                 <td><span class="status-pill status-err">연동 프로그램 연결 실패</span></td>
-                <td><code>bridge.py</code> 미실행, 네트워크 단절, 3초 내 응답 없음</td>
+                <td><code>bridge.py</code> 미실행, 네트워크 단절, 응답 헤더 또는 결과 지연</td>
                 <td>방송 PC에서 연동 프로그램 실행 여부와 같은 네트워크/TLS 접속 상태를 확인한 뒤 <strong>재시도</strong>를 누른다.</td>
+              </tr>
+              <tr>
+                <td><span class="status-pill status-err">장치 조회 실패</span></td>
+                <td>장치 목록을 가져오지 못했거나 조회 시간이 초과됨</td>
+                <td>방송 PC의 오디오 장치와 sounddevice 설치 상태를 확인하고 장치 조회를 다시 누른다.</td>
               </tr>
               <tr>
                 <td><span class="status-pill status-err">응답 없음</span></td>
@@ -1102,19 +1107,18 @@
             방송 PC 브라우저와 태블릿 브라우저 간 설정은 자동으로 동기화되지 않는다.
           </li>
           <li>
-            <strong>장치 목록 기준 저장 검증</strong>: <code>validate(data, true)</code>(<code>src/inputs.ts:213-222</code>)는 저장 시 현재 조회된
+            <strong>장치 목록 기준 저장 검증</strong>: <code>validate(data, true)</code>(<code>src/inputs.ts:215-224</code>)는 저장 시 현재 조회된
             <code>devices</code> 맵에 장치가 존재해야 통과시킨다. 따라서 저장 전에는 반드시 <strong>장치 조회</strong>가 완료되어 있어야 한다.
             반면 불러오기(<code>validate(data, false)</code>)는 오프라인에서도 복원할 수 있게 <code>devices</code> 존재 검사를 생략하고,
             직후 자동 연결 확인에서 없는 장치를 <code>장치 없음</code>으로 판정한다.
           </li>
           <li>
-            <strong>동일 이름 오디오 장치 배제</strong>: <code>audio_probe.py:11-12</code>는 <code>호스트API · 장치명</code> 문자열이 중복되는 경우
+            <strong>동일 이름 오디오 장치 배제</strong>: <code>audio_probe.py:12-13</code>는 <code>호스트API · 장치명</code> 문자열이 중복되는 경우
             모호한 선택을 막기 위해 해당 키를 <code>None</code>으로 제외한다. 같은 모델의 USB 오디오 장치를 방송 PC에 2대 이상 연결할 경우 주의가 필요하다.
           </li>
           <li>
-            <strong>요청별 서브프로세스와 3초 경계</strong>: <code>audio_probe.py</code>의 내부 대기 시간(3초)과 <code>bridge.py</code>의
-            <code>subprocess.run(..., timeout=3)</code>, 브라우저의 초기 타임아웃(3초)이 모두 3초로 맞물려 있다.
-            한쪽 타임아웃만 임의로 줄이면 정상 장치도 <code>연동 프로그램 연결 실패</code>로 오판될 수 있다.
+            <strong>장치 판정과 결과 전달</strong> 연동 프로그램은 확인 시작 후 3초 이내에 도착한 오디오만 인정한다.
+            장치 스트림을 닫을 시간을 포함해 프로세스 실행을 3.5초로 제한한다. 브라우저는 응답 헤더를 받은 뒤 결과를 최대 4초 기다린다.
           </li>
           <li>
             <strong>무음 수신 판정의 의미</strong>: <code>audio_probe.py</code>는 오디오 프레임 도착만 검증하므로(<code>SPEC-002-AC6</code>),
@@ -1280,7 +1284,7 @@
           <ol>
             <li><strong>A1. (1번)</strong> 브라우저 보안 제약상 로컬 USB 오디오와 X32 UDP를 직접 조회할 수 없고, 태블릿 운영자도 방송 PC에 연결된 USB 방송 입력과 UMIK-1 상태를 확인해야 하므로 방송 PC에 읽기 전용 <code>연동 프로그램(bridge.py)</code>을 둔다.</li>
             <li><strong>A2. (2번)</strong> 이전 예배의 <code>연결됨</code>/<code>수신 중</code> 상태를 현재 상태로 오인하지 않도록 입력 설정에는 연결 결과·시각·미터를 제외하고(<code>SPEC-002-AC36</code>), 복원 직후 세 연결 확인을 자동으로 다시 실행한다(<code>SPEC-002-AC17</code>).</li>
-            <li><strong>A3. (3번)</strong> <code>bridge.py:124</code>는 요청마다 새 UDP 소켓을 열어 이전 지연 응답을 포트로 분리하고 IP·모델을 검증하며, <code>src/inputs.ts:129-131</code>은 대상별 <code>AbortController</code>로 이전 요청을 취소해 결과를 무시한다(<code>SPEC-002-AC5</code>).</li>
+            <li><strong>A3. (3번)</strong> <code>bridge.py:133</code>는 요청마다 새 UDP 소켓을 열어 이전 지연 응답을 포트로 분리하고 IP·모델을 검증하며, <code>src/inputs.ts:129-131</code>은 대상별 <code>AbortController</code>로 이전 요청을 취소해 결과를 무시한다(<code>SPEC-002-AC5</code>).</li>
             <li><strong>A4. (2번)</strong> <code>기타 입력</code>의 직접 입력 역할명이 공백 제거 후 비어 있으면 <code>미할당</code>으로 분류되고(<code>SPEC-002-AC26</code>) 저장이 거부되며(<code>SPEC-002-AC14</code>), 다른 역할로 바꾸면 직접 입력 역할명이 즉시 삭제된다(<code>SPEC-002-AC43</code>).</li>
             <li><strong>A5. (4번)</strong> 2026-12-17 macOS 실측으로 X32 펌웨어 4.06 응답, 32채널 미터 41패킷 해석, 포트 분리, X-USB 32입력+UMIK-1 1입력 48kHz 5초 동시 수신은 확인되었으나, 실제 방송 믹스 좌우 매핑·방송 프로그램 동시 실행·Windows·실물 태블릿은 아직 미검증이다.</li>
           </ol>
