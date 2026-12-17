@@ -141,7 +141,7 @@ def validate_room(r):
         if math.hypot(a[0] - b[0], a[1] - b[1]) <= 0.15 + 1e-13:
             raise ValueError('각 벽 길이는 0.15 m를 초과해야 합니다.')
         for j, (c, d) in enumerate(wall_edges):
-            if i != j and (_crosses(a, b, c, d) or (c != a and c != b and _on_line(a, b, c))):
+            if i != j and (_crosses(a, b, c, d) or (c is not a and c is not b and _on_line(a, b, c))):
                 raise ValueError('공간 외곽에 교차나 중첩이 있습니다.')
     xs, ys = [p[0] for p in v], [p[1] for p in v]
     left, top = min(xs), min(ys)
@@ -246,9 +246,9 @@ def _empty_store():
 
 
 def load_store():
-    if not STORE_PATH.exists():
-        return _empty_store()
     try:
+        if not STORE_PATH.exists():
+            return _empty_store()
         raw = json.loads(STORE_PATH.read_text(encoding='utf-8'))
         if not isinstance(raw, dict):
             raise ValueError('최상위 객체가 아닙니다.')

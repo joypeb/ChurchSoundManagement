@@ -314,8 +314,12 @@ test('SPEC-003-AC12 SPEC-003-AC13 SPEC-003-AC14 SPEC-003-AC18 SPEC-003-AC26 SPEC
   assert.equal(getStore().state.lastRoomId, firstRoomId)
   assert.equal(Object.keys(getStore().rooms).length, 1)
 
-  // 다른 이름으로 저장 -> 독립된 새 공간
+  // 다른 이름으로 저장 -> 모달 내 오류 표시 및 독립된 새 공간 생성
   await page.click('#room-save-as')
+  await page.fill('#save-as-name', '   ')
+  await page.click('#save-as-form .primary')
+  await page.locator('#save-as-error').filter({ hasText: /저장 실패/ }).waitFor()
+  assert.ok(await page.isVisible('#save-as-error'))
   await page.fill('#save-as-name', '소예배실')
   await page.click('#save-as-form .primary')
   await page.locator('#title').filter({ hasText: '소예배실' }).waitFor()
@@ -332,13 +336,26 @@ test('SPEC-003-AC12 SPEC-003-AC13 SPEC-003-AC14 SPEC-003-AC18 SPEC-003-AC26 SPEC
   await page.locator('#message').filter({ hasText: /저장 실패/ }).waitFor()
   assert.equal(await page.inputValue('#width'), '22')
 
-  // SPEC-003-AC26: 보조 JSON 내보내기 및 가져오기
+  // SPEC-003-AC26: 보조 JSON 내보내기 및 가져오기 (내보내기 후에도 미저장 상태 유지)
   const dlPromise = page.waitForEvent('download')
   await page.click('#room-more summary')
   await page.click('#room-export')
   const exported = JSON.parse(await readFile(await (await dlPromise).path(), 'utf8'))
   assert.equal(exported.width, 22)
   assert.equal(exported.name, '소예배실')
+  // 보조 메뉴 JSON 가져오기 왕복 (미저장 편집 교체 확인 수락)
+  await page.click('#room-more summary')
+  const chooserPromise = page.waitForEvent('filechooser')
+  page.once('dialog', (d) => d.accept())
+  await page.click('#room-import')
+  const chooser = await chooserPromise
+  await chooser.setFiles({
+    name: 'imported.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify({ ...exported, name: '가져온 예배당' })),
+  })
+  await page.locator('#title').filter({ hasText: '가져온 예배당' }).waitFor()
+  assert.equal(await page.inputValue('#width'), '22')
 
   // 원래 첫 공간 선택 -> width 20 복원 (AC39)
   await page.selectOption('#room-select', firstRoomId)
@@ -465,6 +482,10 @@ test('SPEC-003-AC17 SPEC-003-AC20 SPEC-003-AC21 SPEC-003-AC22 SPEC-003-AC23 SPEC
   assert.match(await p3.innerText('#title'), /본당/)
   assert.equal(await p3.inputValue('#width'), '18')
   assert.equal(await p3.inputValue('#depth'), '14')
+  const itemLabels = await p3.locator('#items .item').evaluateAll((els) => els.map((el) => el.getAttribute('aria-label') || ''))
+  for (const kindLabel of ['무대', '객석', '주 스피커', '모니터 스피커', '서브 스피커', 'UMIK-1']) {
+    assert.ok(itemLabels.some((l) => l.startsWith(kindLabel)), kindLabel)
+  }
 
   // 4) 지연 자동 복원 취소 -> 편집·선택 유지 + 자동 연결 확인 0회 (AC17, AC35)
   const { page: p4, calls: calls4, stateUpdates: su4 } = await createApp(t, seeded)
@@ -554,6 +575,27 @@ test('SPEC-003-AC28 SPEC-003-AC32 SPEC-003-AC33 저장소 손상 안내, 복원 
   await p3.locator('#title').filter({ hasText: '새 인증 공간' }).waitFor()
   await p3.waitForTimeout(450)
   assert.equal(await p3.innerText('#title'), '새 인증 공간')
+
+  // 프로필 수동 선택 시 토큰 만료(401)이면 장치 조회를 실행하지 않고 중단한다
+  const { page: p4, calls: calls4, hooks: hooks4 } = await createApp(
+    t,
+    {
+      rooms: {},
+      profiles: {
+        'prof-a': { id: 'prof-a', name: '예배 A', roomId: null, settings: sampleSettings('192.168.0.2') },
+      },
+      state: { lastRoomId: null, lastProfileId: null },
+    },
+    { path: '/inputs.html' },
+  )
+  await p4.fill('#token', 'secret')
+  await p4.click('#refresh')
+  await p4.getByText(/인증 완료/).waitFor()
+  hooks4.validToken = 'rotated'
+  await p4.selectOption('#profile-select', 'prof-a')
+  await p4.locator('#note').filter({ hasText: /인증 필요/ }).waitFor()
+  await p4.waitForTimeout(150)
+  assert.equal(calls4.filter((c) => ['/api/x32', '/api/usb', '/api/mic'].includes(c.path)).length, 0)
 })
 
 test('SPEC-003-AC27 PC(1280x800)와 태블릿(768x1024) 모든 단계 버튼·입력 요소 44x44 CSS 픽셀 이상', async (t) => {

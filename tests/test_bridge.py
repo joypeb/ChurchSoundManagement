@@ -271,6 +271,14 @@ class BridgeTest(unittest.TestCase):
                 'items': [],
             }
             self.assertEqual(req('PUT', '/api/store/rooms/room-bad', body={'room': bad_room_self_intersect})[0], 400)
+            bad_room_bowtie = {
+                'name': '나비넥타이',
+                'width': 10,
+                'depth': 10,
+                'points': [[0, 0], [10, 0], [5, 5], [10, 10], [0, 10], [5, 5]],
+                'items': [],
+            }
+            self.assertEqual(req('PUT', '/api/store/rooms/room-bad-bowtie', body={'room': bad_room_bowtie})[0], 400)
             bad_room_rotated = {
                 'name': '회전이탈',
                 'width': 10,
@@ -329,3 +337,9 @@ class BridgeTest(unittest.TestCase):
             status2, _, _ = req('PUT', '/api/store/rooms/room-c', body={'room': sample_room('새 공간')})
             self.assertEqual(status2, 500)
             self.assertEqual(store_path.read_bytes(), corrupt_bytes)
+
+            # PermissionError on STORE_PATH.exists() returns 500 JSON error cleanly
+            with patch.object(Path, 'exists', side_effect=PermissionError('denied')):
+                status3, _, raw3 = req('GET', '/api/store')
+                self.assertEqual(status3, 500)
+                self.assertIn('error', json.loads(raw3))

@@ -504,21 +504,29 @@ export function initEditor(ctx: EditorContext): EditorApi {
   }
 
   $('room-save-as').onclick = () => {
-    input('save-as-name').value = room.name + ' 복사본'
+    const base = [...room.name].slice(0, 56).join('').trimEnd()
+    input('save-as-name').value = `${base} 복사본`.trim()
+    $('save-as-error').textContent = ''
     saveAsDialog.showModal()
   }
-  $('save-as-cancel').onclick = () => saveAsDialog.close()
+  $('save-as-cancel').onclick = () => {
+    $('save-as-error').textContent = ''
+    saveAsDialog.close()
+  }
   saveAsForm.onsubmit = async (e) => {
     e.preventDefault()
+    $('save-as-error').textContent = ''
     const nextName = input('save-as-name').value
     const nextRoom: Room = { ...cloneRoom(room), name: nextName }
     const err = problem(nextRoom)
     if (err) {
+      $('save-as-error').textContent = '저장 실패 · ' + err
       $('message').textContent = '저장 실패 · ' + err
       return
     }
     const ok = await saveToStore(newId('room'), nextRoom)
     if (ok) saveAsDialog.close()
+    else $('save-as-error').textContent = $('message').textContent ?? '저장 실패'
   }
 
   $('room-delete').onclick = async () => {
@@ -589,7 +597,6 @@ export function initEditor(ctx: EditorContext): EditorApi {
     a.download = room.name + '.json'
     a.click()
     setTimeout(() => URL.revokeObjectURL(a.href), 30000)
-    baseline = snapshot()
     $('message').textContent = '다운로드한 JSON 파일로 다시 불러올 수 있습니다.'
     ctx.onStateChange()
   }

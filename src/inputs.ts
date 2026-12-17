@@ -531,6 +531,7 @@ export function initInputs(ctx: InputsContext): InputsApi {
         ctx.onStoreUpdated(store)
       } catch (err) {
         handleStoreError('선택 기록 저장 실패', err)
+        if (err instanceof StoreError && err.status === 401) return false
       }
     }
     kinds.forEach(check)
