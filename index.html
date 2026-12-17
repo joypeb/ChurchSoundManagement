@@ -1,357 +1,332 @@
 <!doctype html>
 <html lang="ko">
-  <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>예배당 공간 편집기</title>
-  <style>
-    * {
-      box-sizing: border-box;
-    }
-    body {
-      margin: 0;
-      background: #f3f5f9;
-      color: #202c40;
-      font:
-        15px/1.5 system-ui,
-        sans-serif;
-      --purple: #5643cc;
-    }
-    header,
-    nav,
-    .row {
-      display: flex;
-      gap: 10px;
-      align-items: center;
-      flex-wrap: wrap;
-    }
-    header {
-      background: white;
-      padding: 15px 3%;
-      border-bottom: 1px solid #dce1ec;
-    }
-    strong {
-      font-size: 19px;
-      letter-spacing: -0.7px;
-      margin-right: auto;
-    }
-    .logo {
-      background: var(--purple);
-      color: white;
-      border-radius: 11px;
-      padding: 6px;
-      display: flex;
-    }
-    button,
-    input,
-    select {
-      font: inherit;
-      color: inherit;
-      border: 1px solid #d6dce7;
-      border-radius: 9px;
-      background: white;
-      padding: 9px 12px;
-      min-height: 44px;
-    }
-    button {
-      cursor: pointer;
-      font-weight: 600;
-    }
-    button:hover {
-      border-color: var(--purple);
-      color: var(--purple);
-    }
-    .primary,
-    .primary:hover {
-      background: var(--purple);
-      color: white;
-    }
-    main {
-      max-width: 1440px;
-      margin: auto;
-      padding: 20px 3%;
-      display: grid;
-      grid-template-columns: 1fr 270px;
-      gap: 18px;
-    }
-    section,
-    aside,
-    dialog {
-      border: 1px solid #dde3ec;
-      border-radius: 16px;
-      background: white;
-      min-width: 0;
-    }
-    section {
-      overflow: hidden;
-    }
-    nav {
-      padding: 14px;
-      gap: 6px;
-      border-bottom: 1px solid #e1e6ef;
-    }
-    nav button {
-      display: flex;
-      align-items: center;
-      gap: 7px;
-      padding: 7px 10px;
-      font-size: 14px;
-    }
-    nav i {
-      width: 11px;
-      height: 11px;
-      background: var(--color);
-      border-radius: 3px;
-    }
-    nav button:before {
-      content: '+';
-      color: #68778b;
-    }
-    #surface {
-      background: #e8edf4;
-      padding: 10px;
-    }
-    #plan {
-      display: block;
-      width: 100%;
-      height: clamp(420px, 65vh, 850px);
-      touch-action: none;
-      user-select: none;
-    }
-    .item {
-      cursor: grab;
-      outline: none;
-    }
-    .item:focus-visible .ring,
-    .item:hover .ring,
-    .active .ring {
-      stroke: #4936eb;
-      stroke-width: 0.065;
-      stroke-dasharray: 0.17 0.09;
-    }
-    aside {
-      align-self: start;
-      padding: 20px;
-    }
-    h2 {
-      font-size: 18px;
-      margin: 0 0 14px;
-    }
-    label,
-    small,
-    footer {
-      color: #5e6d83;
-      font-size: 13px;
-    }
-    input,
-    select {
-      display: block;
-      width: 100%;
-      margin: 5px 0 12px;
-      color: #202c40;
-    }
-    .row label {
-      flex: 1;
-      min-width: 70px;
-    }
-    hr {
-      border: 0;
-      border-top: 1px solid #e4e8f0;
-      margin: 18px 0;
-    }
-    footer {
-      padding: 12px 18px;
-    }
-    #remove,
-    #removeVertex {
-      color: #b53149;
-    }
-    #message {
-      color: var(--purple);
-      display: block;
-      padding-top: 8px;
-    }
-    dialog {
-      width: min(380px, 94%);
-      padding: 24px;
-    }
-    dialog::backdrop {
-      background: #19254460;
-    }
-    @media (max-width: 950px) {
-      main {
-        grid-template-columns: 1fr;
-        gap: 10px;
-      }
-      #plan {
-        height: 55vh;
-      }
-      aside {
-        padding: 15px;
-      }
-      #props {
-        display: flex;
-        align-items: center;
-        gap: 14px;
-        flex-wrap: wrap;
-      }
-      #props[hidden] {
-        display: none;
-      }
-      #props .row {
-        flex: 1;
-        min-width: 165px;
-      }
-      hr {
-        margin: 10px 0;
-      }
-    }
-    @media (max-width: 600px) {
-      strong {
-        width: 75%;
-      }
-      main {
-        padding: 10px;
-      }
-      nav button {
-        font-size: 13px;
-        padding: 6px;
-      }
-      #plan {
-        height: 45vh;
-      }
-    }
-    [hidden] {
-      display: none !important;
-    }
-    [data-action] {
-      cursor: grab;
-    }
-    [data-action]:hover circle {
-      stroke: #00cba1;
-    }
-    #snap {
-      width: 19px;
-      min-height: 20px;
-      margin: 0;
-      accent-color: var(--purple);
-    }
-    #outline {
-      background: #edeaff;
-      color: #4536ba;
-    }
-    #editRoom {
-      width: 100%;
-      margin-top: 10px;
-    }
-    footer {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      gap: 12px;
-      flex-wrap: wrap;
-    }
-  </style>
-  <header>
-    <span class="logo"
-      ><svg
-        width="26"
-        height="26"
-        viewBox="0 0 26 26"
-        stroke="currentColor"
-        stroke-width="2.5"
-        stroke-linecap="round"
-      >
-        <path d="M3 11v4M8 6v14M13 2v22M18 8v10M23 11v4" /></svg
-    ></span>
-    <strong>예배당 공간 편집기</strong>
-    <a href="inputs.html">장치와 입력</a>
-    <button id="create">새 공간</button><button id="load">불러오기</button
-    ><button id="save" class="primary">배치 저장 ↓</button>
-    <input id="file" type="file" accept=".json" hidden style="display: none" />
-  </header>
-  <main>
-    <section>
-      <nav aria-label="배치 추가"></nav>
-      <div id="surface">
-        <svg id="plan" xmlns="http://www.w3.org/2000/svg" aria-label="예배당 평면도">
-          <defs>
-            <pattern id="grid" width="1" height="1" patternUnits="userSpaceOnUse">
-              <path d="M0 1V0H1" stroke="#dce2eb" fill="none" stroke-width=".04" />
-            </pattern>
-            <pattern id="seats" width=".72" height=".95" patternUnits="userSpaceOnUse">
-              <rect x=".09" y=".13" width=".54" height=".57" rx=".12" fill="#8b9cb3" />
-              <rect x=".06" y=".56" width=".6" height=".18" rx=".07" fill="#516783" />
-            </pattern>
-            <pattern id="wood" width="2" height=".36" patternUnits="userSpaceOnUse">
-              <rect width="2" height=".36" fill="#f4dbb8" />
-              <path d="M0 .36V0H2" stroke="#c8975b" stroke-width=".02" fill="none" />
-            </pattern>
-          </defs>
-          <g id="drawing">
-            <g id="floor"></g>
-            <g id="items"></g>
-            <g id="overlay"></g>
-          </g>
-        </svg>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>예배 음향 관리</title>
+    <link rel="stylesheet" href="/app.css" />
+  </head>
+  <body>
+    <header class="app-header">
+      <div class="header-inner">
+        <div class="brand">
+          <span class="brand-mark" aria-hidden="true">
+            <svg
+              width="22"
+              height="22"
+              viewBox="0 0 26 26"
+              stroke="currentColor"
+              stroke-width="2.5"
+              stroke-linecap="round"
+            >
+              <path d="M3 11v4M8 6v14M13 2v22M18 8v10M23 11v4" />
+            </svg>
+          </span>
+          <div>
+            <span class="brand-title">예배 음향 관리</span>
+            <span class="brand-sub" id="header-summary">공간 · 장비 · 소리 통합 설정</span>
+          </div>
+        </div>
+        <div id="step-nav" class="stepper" role="navigation" aria-label="작업 단계">
+          <button type="button" class="step-btn" data-step="room" aria-current="step">
+            <span class="step-head"><span class="step-num">1</span>공간 설정</span>
+            <span class="step-meta" id="step-meta-room">본당 · 예시</span>
+          </button>
+          <button type="button" class="step-btn" data-step="devices">
+            <span class="step-head"><span class="step-num">2</span>장비 체크</span>
+            <span class="step-meta" id="step-meta-devices">미선택 · 연결 0/3</span>
+          </button>
+          <button type="button" class="step-btn" data-step="sound">
+            <span class="step-head"><span class="step-num">3</span>원하는 소리</span>
+            <span class="step-meta" id="step-meta-sound">준비 중</span>
+          </button>
+          <button type="button" class="step-btn" data-step="main">
+            <span class="step-head"><span class="step-num">4</span>메인화면</span>
+            <span class="step-meta" id="step-meta-main">요약</span>
+          </button>
+        </div>
       </div>
-      <footer>
-        1칸 = 1 m · 방향키 10 cm · ↻ 회전 시 90° 간격으로 자동 맞춤 (±5°)<label class="row"
-          ><input id="snap" type="checkbox" checked />좌우 대칭 맞춤</label
-        >
-      </footer>
-    </section>
-    <aside>
-      <small>공간 정보</small>
-      <h2 id="title"></h2>
-      <small id="size"></small><button id="editRoom">공간 크기 · 모양 편집</button>
-      <div id="space" hidden>
+    </header>
+
+    <div class="auth-strip">
+      <div class="auth-inner">
+        <label class="auth-label">
+          운영자 인증 코드
+          <input type="password" id="token" autocomplete="off" placeholder="방송 PC 코드 입력" />
+        </label>
+        <button type="button" id="refresh" class="primary">장치 조회</button>
+        <p id="auth" role="status">인증 필요 · 방송 PC에 표시된 코드를 입력하고 장치 조회를 누르세요.</p>
+      </div>
+    </div>
+
+    <main class="app-main">
+      <!-- 1. 공간 설정 -->
+      <section id="step-room" data-view="room" aria-label="공간 설정">
+        <div class="panel-bar">
+          <label class="field-inline">
+            저장된 공간
+            <select id="room-select" aria-label="저장된 공간 목록"></select>
+          </label>
+          <button type="button" id="create">새 공간</button>
+          <button type="button" id="room-save" class="primary">저장</button>
+          <button type="button" id="room-save-as">다른 이름으로 저장</button>
+          <button type="button" id="room-delete" class="danger" disabled>삭제</button>
+          <span class="spacer"></span>
+          <details id="room-more" class="more-menu">
+            <summary>JSON 백업</summary>
+            <div class="more-popover">
+              <button type="button" id="room-export">JSON 내보내기</button>
+              <button type="button" id="room-import">JSON 가져오기</button>
+            </div>
+          </details>
+          <input id="file" type="file" accept=".json" hidden />
+        </div>
+
+        <div class="room-layout">
+          <div class="card canvas-card">
+            <nav aria-label="배치 추가"></nav>
+            <div id="surface">
+              <svg id="plan" xmlns="http://www.w3.org/2000/svg" aria-label="예배당 평면도">
+                <defs>
+                  <pattern id="grid" width="1" height="1" patternUnits="userSpaceOnUse">
+                    <path d="M0 1V0H1" stroke="#dce2eb" fill="none" stroke-width=".04" />
+                  </pattern>
+                  <pattern id="seats" width=".72" height=".95" patternUnits="userSpaceOnUse">
+                    <rect x=".09" y=".13" width=".54" height=".57" rx=".12" fill="#8b9cb3" />
+                    <rect x=".06" y=".56" width=".6" height=".18" rx=".07" fill="#516783" />
+                  </pattern>
+                  <pattern id="wood" width="2" height=".36" patternUnits="userSpaceOnUse">
+                    <rect width="2" height=".36" fill="#f4dbb8" />
+                    <path d="M0 .36V0H2" stroke="#c8975b" stroke-width=".02" fill="none" />
+                  </pattern>
+                </defs>
+                <g id="drawing">
+                  <g id="floor"></g>
+                  <g id="items"></g>
+                  <g id="overlay"></g>
+                </g>
+              </svg>
+            </div>
+            <div class="canvas-footer">
+              <span>1칸 = 1 m · 방향키 10 cm · ↻ 회전 시 90° 자동 맞춤 (±5°)</span>
+              <label class="snap-toggle"><input id="snap" type="checkbox" checked />좌우 대칭 맞춤</label>
+            </div>
+          </div>
+
+          <aside class="inspector" aria-label="문맥형 속성 패널">
+            <label>선택 대상<select id="list"></select></label>
+            <hr />
+            <div id="space">
+              <span class="panel-eyebrow">공간 정보</span>
+              <h2 id="title"></h2>
+              <small id="size" class="num"></small>
+              <div class="row" style="margin-top: 12px">
+                <label>폭 (m)<input id="width" type="number" step="any" class="num" /></label>
+                <label>깊이 (m)<input id="depth" type="number" step="any" class="num" /></label>
+              </div>
+              <div class="row">
+                <button type="button" id="outline">벽 모양 편집</button>
+                <button type="button" id="reset">직사각형</button>
+              </div>
+              <button type="button" id="removeVertex" class="danger" style="width: 100%; margin-top: 8px" hidden>
+                선택한 꼭짓점 삭제
+              </button>
+              <p id="hint"></p>
+            </div>
+
+            <div id="props" hidden>
+              <button type="button" id="editRoom">← 공간 정보로 돌아가기</button>
+              <span class="panel-eyebrow">선택한 항목</span>
+              <div class="row" style="margin-top: 8px">
+                <label>가로 위치 (m)<input type="number" id="x" step="any" class="num" /></label>
+                <label>세로 위치 (m)<input type="number" id="y" step="any" class="num" /></label>
+              </div>
+              <div class="row" id="dimensions">
+                <label>폭 (m)<input type="number" id="w" step="any" class="num" /></label>
+                <label>깊이 (m)<input type="number" id="h" step="any" class="num" /></label>
+              </div>
+              <label>각도 (°)<input id="angle" type="number" step="any" class="num" /></label>
+              <div class="row">
+                <button type="button" id="rotate">↻ 90° 회전</button>
+                <button type="button" id="remove" class="danger">삭제</button>
+              </div>
+            </div>
+
+            <hr />
+            <small>
+              좌표는 공간 외곽 왼쪽 위 기준입니다. 스피커 부채꼴은 정면 방향을 나타내며 실제 음압이나 방사
+              범위를 예측하지 않습니다.
+            </small>
+            <small id="message" role="status"></small>
+          </aside>
+        </div>
+      </section>
+
+      <!-- 2. 장비 체크 -->
+      <section id="step-devices" data-view="devices" aria-label="장비 체크" hidden>
+        <div class="panel-bar">
+          <label class="field-inline">
+            예배 프로필
+            <select id="profile-select" aria-label="저장된 예배 프로필 목록"></select>
+          </label>
+          <label class="field-inline">
+            프로필 이름
+            <input id="profile-name" placeholder="예: 주일 2부 예배" value="기본 예배" />
+          </label>
+          <label class="field-inline">
+            연결 공간
+            <select id="profile-room" aria-label="연결 공간"></select>
+          </label>
+          <button type="button" id="load">불러오기</button>
+          <button type="button" id="save" class="primary">저장</button>
+          <button type="button" id="profile-duplicate">복제</button>
+          <button type="button" id="profile-delete" class="danger" disabled>삭제</button>
+          <span id="note" role="status"></span>
+        </div>
+
+        <div class="section-bar">
+          <h2>장치 연결 상태</h2>
+          <button type="button" id="check" class="primary">전체 연결 확인</button>
+        </div>
+
+        <div id="devices">
+          <article>
+            <h3>X32</h3>
+            <label>IPv4 주소<input id="x32" placeholder="192.168.0.2" class="num" /></label>
+          </article>
+          <article>
+            <h3>USB 방송 입력</h3>
+            <label>입력 장치<select id="usb" aria-label="USB 방송 입력"></select></label>
+            <div class="usb-channels">
+              <label>왼쪽<input type="number" min="1" id="left" value="1" class="num" /></label>
+              <label>오른쪽<input type="number" min="1" id="right" value="2" class="num" /></label>
+            </div>
+          </article>
+          <article>
+            <h3>UMIK-1</h3>
+            <label>측정 마이크<select id="mic" aria-label="UMIK-1"></select></label>
+          </article>
+        </div>
+
+        <div class="card channels-card">
+          <div class="section-bar">
+            <h2>X32 입력 채널</h2>
+            <strong id="count" aria-live="polite"></strong>
+            <select id="filter" aria-label="채널 필터">
+              <option value="전체 채널">전체 채널</option>
+              <option value="할당됨">할당됨</option>
+              <option value="미할당">미할당</option>
+            </select>
+          </div>
+          <p class="channels-help">
+            피아노는 메인 피아노를 연주하고, 세컨 피아노는 연주에 음을 채워 줍니다. 미할당 채널은 개별
+            분석에서 제외합니다. X32 미터는 USB 개별 오디오 수신 여부를 나타내지 않습니다.
+          </p>
+          <div class="ch-row head">
+            <span>CH</span><span>입력 이름</span><span>X32 미터 (dBFS)</span><span>역할</span>
+          </div>
+          <div id="rows"></div>
+          <p id="empty" hidden>조건에 맞는 채널이 없습니다.</p>
+        </div>
+      </section>
+
+      <!-- 3. 원하는 소리 -->
+      <section id="step-sound" data-view="sound" aria-label="원하는 소리" hidden>
+        <div class="summary-grid">
+          <div class="summary-card">
+            <span class="panel-eyebrow">선택된 공간</span>
+            <h3 data-summary="room">본당 · 예시</h3>
+            <p>1단계 공간 설정에서 수정할 수 있습니다.</p>
+          </div>
+          <div class="summary-card">
+            <span class="panel-eyebrow">예배 프로필</span>
+            <h3 data-summary="profile">미선택</h3>
+            <p>2단계 장비 체크에서 예배별 채널과 장치를 관리합니다.</p>
+          </div>
+          <div class="summary-card">
+            <span class="panel-eyebrow">연결 상태 요약</span>
+            <h3 data-summary="connection">연결 0/3 · X32 미확인 · USB 미확인 · UMIK-1 미확인</h3>
+            <p>실시간 장비 상태를 기준으로 음향 분석을 준비합니다.</p>
+          </div>
+        </div>
+        <div class="placeholder-card">
+          <h2>원하는 소리 설정 (준비 중)</h2>
+          <p>
+            다음 스펙에서 현장 객석과 온라인 방송의 목표 음색을 각각 선택하고 세부 설명을 저장하는 화면이
+            추가됩니다.
+          </p>
+        </div>
+      </section>
+
+      <!-- 4. 메인화면 -->
+      <section id="step-main" data-view="main" aria-label="메인화면" hidden>
+        <div class="summary-grid">
+          <div class="summary-card">
+            <span class="panel-eyebrow">선택된 공간</span>
+            <h3 data-summary="room">본당 · 예시</h3>
+            <p>현재 예배당 배치 정보입니다.</p>
+          </div>
+          <div class="summary-card">
+            <span class="panel-eyebrow">예배 프로필</span>
+            <h3 data-summary="profile">미선택</h3>
+            <p>현재 적용된 예배별 장비 및 입력 채널 구성입니다.</p>
+          </div>
+          <div class="summary-card">
+            <span class="panel-eyebrow">연결 상태 요약</span>
+            <h3 data-summary="connection">연결 0/3 · X32 미확인 · USB 미확인 · UMIK-1 미확인</h3>
+            <p>상단 단계 목차에서 언제든 공간 설정이나 장비 체크로 이동해 수정할 수 있습니다.</p>
+          </div>
+        </div>
+        <div class="placeholder-card">
+          <h2>예배 음향 메인화면 (준비 중)</h2>
+          <p>
+            구간 수집, AI 음향 분석, 현장·온라인 조정안 검토 기능이 이곳에 통합됩니다. 상단 단계 목차나 하단
+            이전 버튼으로 이전 설정을 언제든 수정할 수 있습니다.
+          </p>
+        </div>
+      </section>
+    </main>
+
+    <footer class="step-footer">
+      <div class="step-footer-inner">
+        <button type="button" id="prev-step" disabled>← 이전 단계</button>
+        <span class="footer-status" id="footer-status">1 / 4 · 공간 설정</span>
+        <button type="button" id="next-step" class="primary">다음: 장비 체크 →</button>
+      </div>
+    </footer>
+
+    <dialog id="dialog">
+      <form id="form">
+        <h2>새 공간 만들기</h2>
+        <label>공간 이름<input name="name" required value="새 예배당" /></label>
         <div class="row">
-          <label>폭 (m)<input id="width" type="number" step="any" /></label
-          ><label>깊이 (m)<input id="depth" type="number" step="any" /></label>
+          <label
+            >폭 (m)<input name="width" type="number" required min="3" max="100" step="any" value="18"
+          /></label>
+          <label
+            >깊이 (m)<input name="depth" type="number" required min="3" max="100" step="any" value="14"
+          /></label>
         </div>
-        <button id="outline">벽 모양 편집</button> <button id="reset">직사각형</button>
-        <button id="removeVertex" hidden>선택한 꼭짓점 삭제</button>
-        <p id="hint"></p>
-      </div>
-      <hr />
-      <label>배치 목록<select id="list"></select></label>
-      <div id="props">
+        <p>현재 배치를 교체합니다. 필요한 배치는 먼저 저장하세요.</p>
         <div class="row">
-          <label>가로 위치 (m)<input type="number" id="x" step="any" /></label
-          ><label>세로 위치 (m)<input type="number" id="y" step="any" /></label>
+          <button type="button" id="cancel">취소</button>
+          <button class="primary">만들기</button>
         </div>
-        <div class="row" id="dimensions">
-          <label>폭 (m)<input type="number" id="w" step="any" /></label
-          ><label>깊이 (m)<input type="number" id="h" step="any" /></label>
+      </form>
+    </dialog>
+
+    <dialog id="save-as-dialog">
+      <form id="save-as-form">
+        <h2>다른 이름으로 저장</h2>
+        <label>새 공간 이름<input id="save-as-name" name="name" required /></label>
+        <small id="save-as-error" role="status" style="color: var(--bad-ink); display: block; min-height: 18px"></small>
+        <div class="row">
+          <button type="button" id="save-as-cancel">취소</button>
+          <button class="primary">저장</button>
         </div>
-        <label>각도 (°)<input id="angle" type="number" step="any" /></label>
-        <div class="row"><button id="rotate">↻ 90° 회전</button><button id="remove">삭제</button></div>
-      </div>
-      <hr />
-      <small
-        >좌표는 공간 외곽 왼쪽 위 기준입니다. 스피커 부채꼴은 정면 방향을 나타내며 실제 음압이나 방사
-        범위를 예측하지 않습니다.</small
-      >
-      <small id="message" role="status"></small>
-    </aside>
-  </main>
-  <dialog id="dialog">
-    <form id="form">
-      <h2>새 공간 만들기</h2>
-      <label>공간 이름<input name="name" required value="새 예배당" /></label>
-      <div class="row">
-        <label
-          >폭 (m)<input name="width" type="number" required min="3" max="100" step="any" value="18"
-        /></label>
-        <label
-          >깊이 (m)<input name="depth" type="number" required min="3" max="100" step="any" value="14"
-        /></label>
-      </div>
-      <p>현재 배치를 교체합니다. 필요한 배치는 먼저 저장하세요.</p>
-      <div class="row">
-        <button type="button" id="cancel">취소</button><button class="primary">만들기</button>
-      </div>
-    </form>
-  </dialog>
-  <script type="module" src="./dist/editor.js"></script>
+      </form>
+    </dialog>
+
+    <script type="module" src="/dist/app.js"></script>
+  </body>
 </html>

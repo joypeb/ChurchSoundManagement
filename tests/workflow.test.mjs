@@ -1,0 +1,625 @@
+import assert from 'node:assert/strict'
+import { readFile } from 'node:fs/promises'
+import { test } from 'node:test'
+import { chromium } from 'playwright'
+import { fileURLToPath } from 'node:url'
+
+const sampleRoom = (name = '본당', width = 18, depth = 14) => ({
+  name,
+  width,
+  depth,
+  items: [
+    { type: 'stage', x: width / 2, y: 2, w: Math.min(10, width - 2), h: 3, angle: 0 },
+    { type: 'main', x: 2, y: 3, w: 0.9, h: 1, angle: 0 },
+    { type: 'mic', x: width / 2, y: depth / 2, w: 0.8, h: 0.8, angle: 0 },
+  ],
+})
+
+const sampleSettings = (ip = '192.168.0.2', ch1Name = '리드') => ({
+  x32: { ip },
+  usb: { device: 'USB', left: 1, right: 2 },
+  mic: { device: 'UMIK' },
+  channels: Array.from({ length: 32 }, (_, i) => ({
+    name: i === 0 ? ch1Name : '',
+    role: i === 0 ? '리드 보컬' : '미할당',
+    custom: '',
+  })),
+})
+
+async function createApp(t, initialStore, opts = {}) {
+  const browser = await chromium.launch()
+  t.after(() => browser.close())
+  const page = await browser.newPage({
+    viewport: opts.viewport ?? { width: 1280, height: 800 },
+    hasTouch: !!opts.tablet,
+  })
+  const errors = []
+  page.on('pageerror', (e) => errors.push(e.message))
+  t.after(async () => {
+    await page.close()
+    assert.deepEqual(errors, [])
+  })
+  page.setDefaultTimeout(5000)
+
+  let store = structuredClone(
+    initialStore ?? { rooms: {}, profiles: {}, state: { lastRoomId: null, lastProfileId: null } },
+  )
+  const calls = []
+  const stateUpdates = []
+  const hooks = {
+    getStoreHandler: null,
+    failRoomSave: false,
+    failProfileSave: false,
+    x32Handler: null,
+    validToken: 'secret',
+  }
+
+  await page.route('http://localhost/**', async (route) => {
+    const req = route.request()
+    const url = new URL(req.url())
+    const path = url.pathname
+    if (!path.startsWith('/api/')) {
+      const target = path === '/' || path === '/inputs.html' ? '/index.html' : path
+      return route.fulfill({ path: fileURLToPath(new URL('..' + target, import.meta.url)) })
+    }
+    calls.push({ method: req.method(), path, at: performance.now(), auth: req.headers().authorization })
+    if (req.headers().authorization !== 'Bearer ' + hooks.validToken) {
+      return route.fulfill({ status: 401 })
+    }
+    if (path === '/api/store' && req.method() === 'GET') {
+      if (hooks.getStoreHandler) return hooks.getStoreHandler(route, store)
+      return route.fulfill({ json: store })
+    }
+    if (path.startsWith('/api/store/rooms/') && req.method() === 'PUT') {
+      if (hooks.failRoomSave) {
+        hooks.failRoomSave = false
+        return route.fulfill({ status: 500, json: { error: '디스크 쓰기 실패' } })
+      }
+      const id = decodeURIComponent(path.slice('/api/store/rooms/'.length))
+      const body = req.postDataJSON()
+      store.rooms[id] = { id, room: body.room }
+      if (body.select !== false) store.state.lastRoomId = id
+      return route.fulfill({ json: store })
+    }
+    if (path.startsWith('/api/store/rooms/') && req.method() === 'DELETE') {
+      const id = decodeURIComponent(path.slice('/api/store/rooms/'.length))
+      delete store.rooms[id]
+      for (const p of Object.values(store.profiles)) {
+        if (p.roomId === id) p.roomId = null
+      }
+      if (store.state.lastRoomId === id) {
+        const ids = Object.keys(store.rooms).sort()
+        store.state.lastRoomId = ids[0] ?? null
+      }
+      return route.fulfill({ json: store })
+    }
+    if (path.startsWith('/api/store/profiles/') && req.method() === 'PUT') {
+      if (hooks.failProfileSave) {
+        hooks.failProfileSave = false
+        return route.fulfill({ status: 500, json: { error: '프로필 저장 실패' } })
+      }
+      const id = decodeURIComponent(path.slice('/api/store/profiles/'.length))
+      const body = req.postDataJSON()
+      store.profiles[id] = { id, name: body.name.trim(), roomId: body.roomId ?? null, settings: body.settings }
+      if (body.select !== false) store.state.lastProfileId = id
+      return route.fulfill({ json: store })
+    }
+    if (path.startsWith('/api/store/profiles/') && req.method() === 'DELETE') {
+      const id = decodeURIComponent(path.slice('/api/store/profiles/'.length))
+      delete store.profiles[id]
+      if (store.state.lastProfileId === id) store.state.lastProfileId = null
+      return route.fulfill({ json: store })
+    }
+    if (path === '/api/store/state' && req.method() === 'PUT') {
+      const patch = req.postDataJSON()
+      stateUpdates.push(patch)
+      Object.assign(store.state, patch)
+      return route.fulfill({ json: store })
+    }
+    if (path === '/api/devices') return route.fulfill({ body: JSON.stringify({ USB: 2, UMIK: 1 }) + '\n' })
+    if (path === '/api/x32') {
+      if (hooks.x32Handler) return hooks.x32Handler(route)
+      return route.fulfill({ body: '"연결됨"\n' + JSON.stringify([-6, -18]) + '\n' })
+    }
+    if (path === '/api/usb') return route.fulfill({ body: '"수신 중"\n' })
+    if (path === '/api/mic') return route.fulfill({ body: '"수신 중"\n' })
+    return route.fulfill({ status: 404 })
+  })
+
+  await page.goto('http://localhost' + (opts.path ?? '/'))
+  return { page, calls, stateUpdates, hooks, getStore: () => store, setStore: (s) => (store = s) }
+}
+
+test('SPEC-003-AC1 SPEC-003-AC2 SPEC-003-AC3 SPEC-003-AC4 SPEC-003-AC5 SPEC-003-AC6 SPEC-003-AC9 SPEC-003-AC45 단일 화면 4단계 흐름과 미저장 편집 보존', async (t) => {
+  const { page, calls } = await createApp(t)
+  // SPEC-003-AC20: 인증 전 자동 조회 없음
+  assert.equal(calls.length, 0)
+  assert.match(await page.innerText('#auth'), /인증 필요/)
+
+  // SPEC-003-AC1: 4단계 순서 및 상단 고정
+  const labels = await page.locator('#step-nav .step-btn .step-head').allInnerTexts()
+  assert.deepEqual(
+    labels.map((s) => s.replace(/\s+/g, ' ').trim()),
+    ['1 공간 설정', '2 장비 체크', '3 원하는 소리', '4 메인화면'],
+  )
+  await page.evaluate(() => window.scrollTo(0, 500))
+  const headerTop = await page.locator('.app-header').evaluate((el) => el.getBoundingClientRect().top)
+  assert.ok(headerTop <= 1)
+
+  // SPEC-003-AC3: 1단계 이전 비활성, 다음 활성
+  assert.ok(await page.isDisabled('#prev-step'))
+  assert.ok(!(await page.isDisabled('#next-step')))
+
+  // SPEC-003-AC6: 공간 설정 미저장 편집 생성
+  await page.selectOption('#list', '3')
+  await page.fill('#angle', '45')
+  await page.locator('#angle').blur()
+
+  // SPEC-003-AC2: 다음 버튼 -> 2단계
+  await page.click('#next-step')
+  assert.equal(await page.locator('#step-nav [aria-current="step"]').getAttribute('data-step'), 'devices')
+  assert.ok(!(await page.isDisabled('#prev-step')))
+  assert.ok(!(await page.isDisabled('#next-step')))
+
+  // 2단계 미저장 입력 이름 편집
+  await page.getByLabel('CH 01 입력 이름').fill('인도자 마이크')
+
+  // 3단계(원하는 소리) -> 4단계(메인화면)
+  await page.click('#next-step')
+  assert.equal(await page.locator('#step-nav [aria-current="step"]').getAttribute('data-step'), 'sound')
+  // SPEC-003-AC9: 3단계 요약 표시
+  assert.match(await page.locator('#step-sound [data-summary="room"]').innerText(), /본당/)
+  assert.equal(await page.locator('#step-sound [data-summary="profile"]').innerText(), '미선택')
+  assert.match(await page.locator('#step-sound [data-summary="connection"]').innerText(), /연결 0\/3/)
+
+  await page.click('#next-step')
+  assert.equal(await page.locator('#step-nav [aria-current="step"]').getAttribute('data-step'), 'main')
+  assert.ok(!(await page.isDisabled('#prev-step')))
+  assert.ok(await page.isDisabled('#next-step'))
+  assert.match(await page.locator('#step-main [data-summary="room"]').innerText(), /본당/)
+
+  // SPEC-003-AC2: 메인화면에서 이전 버튼 -> 원하는 소리
+  await page.click('#prev-step')
+  assert.equal(await page.locator('#step-nav [aria-current="step"]').getAttribute('data-step'), 'sound')
+
+  // SPEC-003-AC4: 단계 목차에서 추가 확인 없이 공간 설정으로 즉시 전환
+  const dialogs = []
+  page.on('dialog', (d) => {
+    dialogs.push(d.type())
+    return d.dismiss()
+  })
+  await page.click('#step-nav [data-step="main"]')
+  await page.click('#step-nav [data-step="room"]')
+  assert.deepEqual(dialogs, [])
+  assert.equal(await page.locator('#step-nav [aria-current="step"]').getAttribute('data-step'), 'room')
+
+  // SPEC-003-AC6: 두 단계 미저장 편집 모두 유지
+  assert.equal(await page.inputValue('#angle'), '45')
+  await page.click('#step-nav [data-step="devices"]')
+  assert.equal(await page.getByLabel('CH 01 입력 이름').inputValue(), '인도자 마이크')
+
+  // SPEC-003-AC5: /inputs.html 직접 접속 시 장비 체크 초기 표시
+  const { page: p2 } = await createApp(t, undefined, { path: '/inputs.html' })
+  assert.equal(await p2.locator('#step-nav [aria-current="step"]').getAttribute('data-step'), 'devices')
+  assert.ok(await p2.isVisible('#step-devices'))
+  assert.ok(await p2.isHidden('#step-room'))
+})
+
+test('SPEC-003-AC7 SPEC-003-AC8 문맥형 속성 패널 3분기(미선택·무대·주 스피커)', async (t) => {
+  const { page } = await createApp(t)
+  // 미선택: 공간 정보·편집 도구만 표시, 항목 입력란 숨김
+  assert.ok(await page.isVisible('#space'))
+  assert.ok(await page.isVisible('#width'))
+  assert.ok(await page.isVisible('#outline'))
+  assert.ok(await page.isHidden('#props'))
+  assert.ok(await page.isHidden('#x'))
+
+  // 무대 선택: 좌표·크기·각도 표시, 공간 정보 숨김
+  await page.selectOption('#list', '0')
+  assert.ok(await page.isHidden('#space'))
+  assert.ok(await page.isVisible('#props'))
+  assert.ok(await page.isVisible('#x'))
+  assert.ok(await page.isVisible('#w'))
+  assert.ok(await page.isVisible('#h'))
+  assert.ok(await page.isVisible('#angle'))
+
+  // 주 스피커 선택: 좌표·각도만 표시, 크기(#w, #h) 숨김
+  await page.selectOption('#list', '3')
+  assert.ok(await page.isHidden('#space'))
+  assert.ok(await page.isVisible('#props'))
+  assert.ok(await page.isVisible('#x'))
+  assert.ok(await page.isVisible('#angle'))
+  assert.ok(await page.isHidden('#dimensions'))
+  assert.ok(await page.isHidden('#w'))
+})
+
+test('SPEC-003-AC10 SPEC-003-AC11 SPEC-003-AC43 SPEC-003-AC44 상태색·세 필터 개수·수준 막대와 채널별 3초 중단', async (t) => {
+  const { page } = await createApp(t, undefined, { path: '/inputs.html' })
+  await page.fill('#token', 'secret')
+  await page.click('#refresh')
+  await page.getByText(/인증 완료/).waitFor()
+
+  // SPEC-003-AC10: 역할 변경 시 전체·할당됨·미할당 세 개수 갱신
+  assert.equal(await page.innerText('#count'), '전체 32 · 할당됨 0 · 미할당 32')
+  await page.getByLabel('CH 01 역할').selectOption('피아노')
+  await page.getByLabel('CH 02 역할').selectOption('드럼')
+  assert.equal(await page.innerText('#count'), '전체 32 · 할당됨 2 · 미할당 30')
+
+  // SPEC-003-AC11: 연결 상태 색상 구분 + X32 수준 막대 표시
+  await page.fill('#x32', '192.168.0.2')
+  await page.selectOption('#usb', 'USB')
+  await page.selectOption('#mic', 'UMIK')
+  await page.click('#check')
+  await page.locator('#status-x32.state-good').waitFor()
+  await page.locator('#status-usb.state-good').waitFor()
+  await page.locator('#status-mic.state-good').waitFor()
+  const bar1 = page.locator('#rows .row').nth(0).locator('.level-bar')
+  const bar2 = page.locator('#rows .row').nth(1).locator('.level-bar')
+  assert.ok(await bar1.isVisible())
+  assert.ok(await bar2.isVisible())
+  assert.equal(await page.locator('#rows .row').nth(0).locator('.level-text').innerText(), '-6 dBFS')
+
+  // SPEC-003-AC43: X32 연결 해제 시 모든 수준 막대 비움
+  await page.fill('#x32', '192.168.0.9')
+  await page.locator('#status-x32.state-neutral').waitFor()
+  assert.ok(await bar1.isHidden())
+  assert.ok(await bar2.isHidden())
+  assert.equal(await page.locator('#rows .row').nth(0).locator('.level-text').innerText(), '확인 불가')
+
+  // SPEC-003-AC44: 한 채널 미터만 3초 미도착 시 해당 채널만 확인 불가
+  await page.evaluate(() => {
+    window.fetch = async (url) => {
+      if (!String(url).endsWith('/api/x32')) return new Response('"수신 중"\n')
+      return new Response(
+        new ReadableStream({
+          start(controller) {
+            const enc = new TextEncoder()
+            controller.enqueue(enc.encode('"연결됨"\n' + JSON.stringify([-6, -12]) + '\n'))
+            const id = setInterval(() => {
+              // CH 01만 계속 도착하고 CH 02는 미도착
+              controller.enqueue(enc.encode(JSON.stringify([-8, null]) + '\n'))
+            }, 600)
+            setTimeout(() => {
+              clearInterval(id)
+              controller.close()
+            }, 3600)
+          },
+        }),
+      )
+    }
+  })
+  await page.click('#check-x32')
+  await page.locator('#rows .row').nth(0).locator('.level-text').filter({ hasText: '-6 dBFS' }).waitFor()
+  await page.locator('#rows .row').nth(1).locator('.level-text').filter({ hasText: '확인 불가' }).waitFor()
+  assert.ok(await bar2.isHidden())
+  assert.ok(await bar1.isVisible())
+  assert.equal(await page.locator('#rows .row').nth(0).locator('.level-text').innerText(), '-8 dBFS')
+})
+
+test('SPEC-003-AC12 SPEC-003-AC13 SPEC-003-AC14 SPEC-003-AC18 SPEC-003-AC26 SPEC-003-AC31 SPEC-003-AC39 SPEC-003-AC40 SPEC-003-AC41 내부 저장 CRUD·복제·삭제·보조 JSON', async (t) => {
+  const { page, hooks, getStore } = await createApp(t)
+  await page.fill('#token', 'secret')
+  await page.click('#refresh')
+  await page.getByText(/인증 완료/).waitFor()
+
+  // SPEC-003-AC12, AC39: 공간 저장, 덮어쓰기, 다른 이름으로 저장, 전체 값 복원
+  await page.click('#room-save')
+  await page.locator('#message').filter({ hasText: '저장 완료' }).waitFor()
+  const firstRoomId = getStore().state.lastRoomId
+  assert.ok(firstRoomId)
+  await page.fill('#width', '20')
+  await page.locator('#width').blur()
+  await page.click('#room-save')
+  await page.locator('#message').filter({ hasText: '저장 완료' }).waitFor()
+  assert.equal(getStore().state.lastRoomId, firstRoomId)
+  assert.equal(Object.keys(getStore().rooms).length, 1)
+
+  // 다른 이름으로 저장 -> 모달 내 오류 표시 및 독립된 새 공간 생성
+  await page.click('#room-save-as')
+  await page.fill('#save-as-name', '   ')
+  await page.click('#save-as-form .primary')
+  await page.locator('#save-as-error').filter({ hasText: /저장 실패/ }).waitFor()
+  assert.ok(await page.isVisible('#save-as-error'))
+  await page.fill('#save-as-name', '소예배실')
+  await page.click('#save-as-form .primary')
+  await page.locator('#title').filter({ hasText: '소예배실' }).waitFor()
+  await page.locator('#message').filter({ hasText: '저장 완료' }).waitFor()
+  const secondRoomId = getStore().state.lastRoomId
+  assert.notEqual(secondRoomId, firstRoomId)
+  assert.equal(Object.keys(getStore().rooms).length, 2)
+
+  // 저장 실패 시 미저장 편집 유지 (SPEC-003-AC31)
+  await page.fill('#width', '22')
+  await page.locator('#width').blur()
+  hooks.failRoomSave = true
+  await page.click('#room-save')
+  await page.locator('#message').filter({ hasText: /저장 실패/ }).waitFor()
+  assert.equal(await page.inputValue('#width'), '22')
+
+  // SPEC-003-AC26: 보조 JSON 내보내기 및 가져오기 (내보내기 후에도 미저장 상태 유지)
+  const dlPromise = page.waitForEvent('download')
+  await page.click('#room-more summary')
+  await page.click('#room-export')
+  const exported = JSON.parse(await readFile(await (await dlPromise).path(), 'utf8'))
+  assert.equal(exported.width, 22)
+  assert.equal(exported.name, '소예배실')
+  // 보조 메뉴 JSON 가져오기 왕복 (미저장 편집 교체 확인 수락)
+  await page.click('#room-more summary')
+  const chooserPromise = page.waitForEvent('filechooser')
+  page.once('dialog', (d) => d.accept())
+  await page.click('#room-import')
+  const chooser = await chooserPromise
+  await chooser.setFiles({
+    name: 'imported.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify({ ...exported, name: '가져온 예배당' })),
+  })
+  await page.locator('#title').filter({ hasText: '가져온 예배당' }).waitFor()
+  assert.equal(await page.inputValue('#width'), '22')
+
+  // 원래 첫 공간 선택 -> width 20 복원 (AC39)
+  await page.selectOption('#room-select', firstRoomId)
+  assert.equal(await page.inputValue('#width'), '20')
+
+  // 2단계 예배 프로필: 이름 경계값 (SPEC-003-AC14)
+  await page.click('#step-nav [data-step="devices"]')
+  await page.fill('#x32', '192.168.0.2')
+  await page.selectOption('#usb', 'USB')
+  await page.selectOption('#mic', 'UMIK')
+  await page.selectOption('#profile-room', firstRoomId)
+  await page.getByLabel('CH 01 입력 이름').fill('메인보컬')
+  await page.getByLabel('CH 01 역할').selectOption('리드 보컬')
+
+  for (const bad of ['', '   ', '가'.repeat(61)]) {
+    await page.fill('#profile-name', bad)
+    await page.click('#save')
+    assert.match(await page.innerText('#note'), /1~60자/)
+  }
+  await page.fill('#profile-name', '  주일 1부  ')
+  await page.click('#save')
+  await page.locator('#note').filter({ hasText: '저장 완료' }).waitFor()
+  const p1Id = getStore().state.lastProfileId
+  assert.equal(getStore().profiles[p1Id].name, '주일 1부')
+
+  // 60자 이름 허용 & 덮어쓰기 식별자 유지 (SPEC-003-AC13, AC14)
+  await page.fill('#profile-name', '가'.repeat(60))
+  await page.click('#save')
+  await page.locator('#note').filter({ hasText: '저장 완료' }).waitFor()
+  assert.equal(getStore().state.lastProfileId, p1Id)
+
+  // 복제 후 수정 저장 시 원본 유지 (SPEC-003-AC13, AC41)
+  await page.click('#profile-duplicate')
+  await page.locator('#note').filter({ hasText: '저장 완료' }).waitFor()
+  const p2Id = getStore().state.lastProfileId
+  assert.notEqual(p2Id, p1Id)
+  await page.fill('#profile-name', '주일 2부')
+  await page.getByLabel('CH 01 입력 이름').fill('2부 보컬')
+  await page.click('#save')
+  await page.locator('#note').filter({ hasText: '저장 완료' }).waitFor()
+  assert.equal(getStore().profiles[p1Id].settings.channels[0].name, '메인보컬')
+  assert.equal(getStore().profiles[p2Id].settings.channels[0].name, '2부 보컬')
+
+  // SPEC-003-AC40: 다시 불러오기 시 프로필 이름·연결 공간·입력 설정 복원
+  await page.selectOption('#profile-select', p1Id)
+  assert.equal(await page.inputValue('#profile-name'), '가'.repeat(60))
+  assert.equal(await page.inputValue('#profile-room'), firstRoomId)
+  assert.equal(await page.getByLabel('CH 01 입력 이름').inputValue(), '메인보컬')
+
+  // SPEC-003-AC18: 두 예배 프로필이 참조하는 공간 삭제 -> 둘 다 미지정
+  await page.click('#step-nav [data-step="room"]')
+  page.once('dialog', (d) => d.accept())
+  await page.click('#room-delete')
+  await page.locator('#message').filter({ hasText: '공간을 삭제했습니다.' }).waitFor()
+  assert.equal(getStore().profiles[p1Id].roomId, null)
+  assert.equal(getStore().profiles[p2Id].roomId, null)
+  await page.click('#step-nav [data-step="devices"]')
+  assert.equal(await page.inputValue('#profile-room'), '')
+
+  // SPEC-003-AC13: 예배 프로필 삭제
+  page.once('dialog', (d) => d.accept())
+  await page.click('#profile-delete')
+  await page.locator('#note').filter({ hasText: '삭제했습니다' }).waitFor()
+  assert.ok(!getStore().profiles[p1Id])
+  assert.equal(await page.inputValue('#profile-select'), '')
+})
+
+test('SPEC-003-AC17 SPEC-003-AC20 SPEC-003-AC21 SPEC-003-AC22 SPEC-003-AC23 SPEC-003-AC34 SPEC-003-AC35 SPEC-003-AC36 SPEC-003-AC37 SPEC-003-AC47 자동 복원·취소·대체·검증 실패', async (t) => {
+  // 1) A 저장 후 B 선택 -> 재접속·인증 시 B 복원 + 1초 이내 3연결 1회씩 (AC21, AC47)
+  const seeded = {
+    rooms: {
+      'room-a': { id: 'room-a', room: sampleRoom('본당 A', 16, 12) },
+      'room-b': { id: 'room-b', room: sampleRoom('교육관 B', 10, 8) },
+    },
+    profiles: {
+      'prof-a': { id: 'prof-a', name: '예배 A', roomId: 'room-a', settings: sampleSettings('192.168.0.2', 'A보컬') },
+      'prof-b': { id: 'prof-b', name: '예배 B', roomId: 'room-a', settings: sampleSettings('192.168.0.3', 'B보컬') },
+    },
+    state: { lastRoomId: 'room-b', lastProfileId: 'prof-b' },
+  }
+  const { page, calls } = await createApp(t, seeded)
+  // 인증 전에는 조회 없음 (AC20)
+  assert.equal(calls.length, 0)
+  const authAt = performance.now()
+  await page.fill('#token', 'secret')
+  await page.click('#refresh')
+  await page.locator('#title').filter({ hasText: '교육관 B' }).waitFor()
+  assert.equal(await page.inputValue('#width'), '10')
+  await page.click('#step-nav [data-step="devices"]')
+  await page.locator('#status-x32.state-good').waitFor()
+  await page.locator('#status-usb.state-good').waitFor()
+  await page.locator('#status-mic.state-good').waitFor()
+  assert.equal(await page.inputValue('#profile-name'), '예배 B')
+  assert.equal(await page.getByLabel('CH 01 입력 이름').inputValue(), 'B보컬')
+  for (const kind of ['/api/x32', '/api/usb', '/api/mic']) {
+    const matched = calls.filter((c) => c.path === kind)
+    assert.equal(matched.length, 1, kind)
+    assert.ok(matched[0].at - authAt < 1000, kind)
+  }
+
+  // 2) 마지막 선택 없음(room) -> 오름차순 첫 배치(AC34), 삭제된 lastProfileId -> 미선택·미조회(AC23)
+  const { page: p2, calls: calls2 } = await createApp(t, {
+    rooms: {
+      'room-z': { id: 'room-z', room: sampleRoom('Z홀', 15, 10) },
+      'room-a': { id: 'room-a', room: sampleRoom('A홀', 12, 9) },
+    },
+    profiles: {
+      'prof-a': { id: 'prof-a', name: '예배 A', roomId: null, settings: sampleSettings() },
+    },
+    state: { lastRoomId: null, lastProfileId: 'deleted-prof' },
+  })
+  await p2.fill('#token', 'secret')
+  await p2.click('#refresh')
+  await p2.locator('#title').filter({ hasText: 'A홀' }).waitFor()
+  await p2.waitForTimeout(200)
+  assert.equal(await p2.inputValue('#profile-select'), '')
+  assert.equal(calls2.filter((c) => ['/api/x32', '/api/usb', '/api/mic'].includes(c.path)).length, 0)
+
+  // 3) 빈 저장소 -> 18x14 예시 본당 6종 항목 (AC22)
+  const { page: p3 } = await createApp(t)
+  await p3.fill('#token', 'secret')
+  await p3.click('#refresh')
+  await p3.getByText(/인증 완료/).waitFor()
+  assert.match(await p3.innerText('#title'), /본당/)
+  assert.equal(await p3.inputValue('#width'), '18')
+  assert.equal(await p3.inputValue('#depth'), '14')
+  const itemLabels = await p3.locator('#items .item').evaluateAll((els) => els.map((el) => el.getAttribute('aria-label') || ''))
+  for (const kindLabel of ['무대', '객석', '주 스피커', '모니터 스피커', '서브 스피커', 'UMIK-1']) {
+    assert.ok(itemLabels.some((l) => l.startsWith(kindLabel)), kindLabel)
+  }
+
+  // 4) 지연 자동 복원 취소 -> 편집·선택 유지 + 자동 연결 확인 0회 (AC17, AC35)
+  const { page: p4, calls: calls4, stateUpdates: su4 } = await createApp(t, seeded)
+  await p4.fill('#width', '19')
+  await p4.locator('#width').blur()
+  await p4.click('#step-nav [data-step="devices"]')
+  await p4.getByLabel('CH 01 입력 이름').fill('미저장 편집')
+  const prompts = []
+  p4.on('dialog', async (d) => {
+    prompts.push(d.type())
+    await d.dismiss()
+  })
+  await p4.fill('#token', 'secret')
+  await p4.click('#refresh')
+  await p4.getByText(/인증 완료/).waitFor()
+  await p4.waitForTimeout(200)
+  assert.deepEqual(prompts, ['confirm', 'confirm'])
+  assert.equal(await p4.getByLabel('CH 01 입력 이름').inputValue(), '미저장 편집')
+  assert.equal(calls4.filter((c) => ['/api/x32', '/api/usb', '/api/mic'].includes(c.path)).length, 0)
+  assert.deepEqual(su4, [])
+
+  // 5) 손상된 예배 프로필 선택 시 거부 + 선택 기록 유지 + 연결 확인 0회 (AC16, AC36, AC37)
+  const { page: p5, calls: calls5, stateUpdates: su5 } = await createApp(t, {
+    rooms: {},
+    profiles: {
+      'prof-bad': { id: 'prof-bad', name: '깨짐', roomId: null, settings: { x32: { ip: 'bad' } } },
+    },
+    state: { lastRoomId: null, lastProfileId: 'prof-bad' },
+  })
+  await p5.fill('#token', 'secret')
+  await p5.click('#refresh')
+  await p5.click('#step-nav [data-step="devices"]')
+  await p5.locator('#note').filter({ hasText: /불러오기 실패/ }).waitFor()
+  assert.equal(calls5.filter((c) => ['/api/x32', '/api/usb', '/api/mic'].includes(c.path)).length, 0)
+  assert.deepEqual(su5, [])
+})
+
+test('SPEC-003-AC28 SPEC-003-AC32 SPEC-003-AC33 저장소 손상 안내, 복원 중 인증 만료 및 이전 인증 지연 응답 무시', async (t) => {
+  // SPEC-003-AC28: 저장소 손상 시 오류 원인 표시
+  const { page, hooks } = await createApp(t)
+  hooks.getStoreHandler = (route) =>
+    route.fulfill({ status: 500, json: { error: '내부 저장소를 읽을 수 없습니다: JSON 손상' } })
+  await page.fill('#token', 'secret')
+  await page.click('#refresh')
+  await page.locator('#auth').filter({ hasText: /JSON 손상/ }).waitFor()
+
+  // SPEC-003-AC32: 자동 복원 중 401 만료 -> 기존 편집 보존
+  const { page: p2, hooks: hooks2 } = await createApp(t)
+  await p2.fill('#width', '17')
+  await p2.locator('#width').blur()
+  hooks2.getStoreHandler = (route) => route.fulfill({ status: 401 })
+  await p2.fill('#token', 'secret')
+  await p2.click('#refresh')
+  await p2.locator('#auth').filter({ hasText: /만료/ }).waitFor()
+  assert.equal(await p2.inputValue('#width'), '17')
+
+  // SPEC-003-AC33: 재인증 후 이전 인증 세대의 지연 복원 응답 무시
+  const { page: p3, hooks: hooks3 } = await createApp(t)
+  let firstReqCount = 0
+  hooks3.getStoreHandler = async (route) => {
+    firstReqCount++
+    if (firstReqCount === 1) {
+      await new Promise((r) => setTimeout(r, 350))
+      return route.fulfill({
+        json: {
+          rooms: { 'room-old': { id: 'room-old', room: sampleRoom('오래된 공간', 9, 9) } },
+          profiles: {},
+          state: { lastRoomId: 'room-old', lastProfileId: null },
+        },
+      })
+    }
+    return route.fulfill({
+      json: {
+        rooms: { 'room-new': { id: 'room-new', room: sampleRoom('새 인증 공간', 14, 10) } },
+        profiles: {},
+        state: { lastRoomId: 'room-new', lastProfileId: null },
+      },
+    })
+  }
+  await p3.fill('#token', 'secret')
+  await p3.click('#refresh')
+  await p3.waitForTimeout(50)
+  // 토큰 변경 후 재인증
+  hooks3.validToken = 'secret2'
+  await p3.fill('#token', 'secret2')
+  await p3.click('#refresh')
+  await p3.locator('#title').filter({ hasText: '새 인증 공간' }).waitFor()
+  await p3.waitForTimeout(450)
+  assert.equal(await p3.innerText('#title'), '새 인증 공간')
+
+  // 프로필 수동 선택 시 토큰 만료(401)이면 장치 조회를 실행하지 않고 중단한다
+  const { page: p4, calls: calls4, hooks: hooks4 } = await createApp(
+    t,
+    {
+      rooms: {},
+      profiles: {
+        'prof-a': { id: 'prof-a', name: '예배 A', roomId: null, settings: sampleSettings('192.168.0.2') },
+      },
+      state: { lastRoomId: null, lastProfileId: null },
+    },
+    { path: '/inputs.html' },
+  )
+  await p4.fill('#token', 'secret')
+  await p4.click('#refresh')
+  await p4.getByText(/인증 완료/).waitFor()
+  hooks4.validToken = 'rotated'
+  await p4.selectOption('#profile-select', 'prof-a')
+  await p4.locator('#note').filter({ hasText: /인증 필요/ }).waitFor()
+  await p4.waitForTimeout(150)
+  assert.equal(calls4.filter((c) => ['/api/x32', '/api/usb', '/api/mic'].includes(c.path)).length, 0)
+})
+
+test('SPEC-003-AC27 PC(1280x800)와 태블릿(768x1024) 모든 단계 버튼·입력 요소 44x44 CSS 픽셀 이상', async (t) => {
+  for (const [viewport, tablet] of [
+    [{ width: 1280, height: 800 }, false],
+    [{ width: 768, height: 1024 }, true],
+  ]) {
+    const { page } = await createApp(t, undefined, { viewport, tablet })
+    for (const step of ['room', 'devices', 'sound', 'main']) {
+      await page.click(`#step-nav [data-step="${step}"]`)
+      const offenders = await page.evaluate(() => {
+        const bad = []
+        for (const el of document.querySelectorAll('button, input, select')) {
+          const rect = el.getBoundingClientRect()
+          if (rect.width === 0 && rect.height === 0) continue
+          if (rect.width < 43.5 || rect.height < 43.5) {
+            bad.push({ tag: el.tagName, id: el.id, w: rect.width, h: rect.height })
+          }
+        }
+        return bad
+      })
+      assert.deepEqual(offenders, [], `${viewport.width}x${viewport.height} step=${step}`)
+      const noOverflow = await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)
+      assert.ok(noOverflow, `overflow ${viewport.width}x${viewport.height} step=${step}`)
+    }
+  }
+})
