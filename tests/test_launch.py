@@ -246,6 +246,9 @@ class LaunchTest(unittest.TestCase):
             cert, key = root/'cert.pem', root/'key.pem'
             from network import adapters
             private = next(iter(adapters()), None)
+            addresses = {'10.0.0.2':'유선 LAN'}
+            if private:
+                addresses[private] = 'Wi-Fi'
             names = 'IP:127.0.0.1,DNS:localhost' + (f',IP:{private}' if private else '')
             config = root/'openssl.cnf'
             config.write_text('[req]\ndistinguished_name=dn\nx509_extensions=ext\n[dn]\n'
@@ -257,7 +260,8 @@ class LaunchTest(unittest.TestCase):
             for host in ['localhost', '0.0.0.0'] + ([private] if private else []):
                 opened = Queue()
                 with self.subTest(host=host), patch('bridge.webbrowser.open', side_effect=lambda url: opened.put(url) or True), \
-                     patch('bridge.audio',return_value={}), patch('bridge.STORE_PATH',root/'store.json'):
+                     patch('bridge.adapters',return_value=addresses), patch('bridge.audio',return_value={}), \
+                     patch('bridge.STORE_PATH',root/'store.json'):
                     thread = threading.Thread(target=bridge.main, args=([host,cert,key],0), daemon=True)
                     thread.start()
                     url = urlsplit(opened.get(timeout=3))
@@ -284,9 +288,19 @@ class LaunchTest(unittest.TestCase):
                     self.assertEqual(json.loads(request('session')[2]),'local')
                     self.assertEqual(request('devices',{})[0],200)
                     self.assertEqual(request('store')[0],200)
-                    if host == private:
-                        pin = json.loads(request('pair',{})[2])['pin']
-                        self.assertEqual(json.loads(request('exchange',{'pin':pin},private)[2]),'remote')
+                    # SPEC-004-AC21 SPEC-004-AC22 SPEC-004-AC23 연결 가능한 주소에서만 교환한다.
+                    code = json.loads(request('pair',{})[2])
+                    self.assertEqual(code['addresses'], addresses)
+                    if host == 'localhost':
+                        self.assertNotIn('pin',code)
+                        self.assertNotIn('qr',code)
+                    elif host == private:
+                        self.assertEqual(code['bound'], private)
+                        result = request('exchange',{'pin':code['pin']},code['bound'])
+                        self.assertEqual(json.loads(result[2]),'remote')
+                    else:
+                        self.assertIsNone(code['bound'])
+                        self.assertIn('qr',code)
                     self.assertEqual(request('shutdown',{})[0],200)
                     thread.join(2)
                     self.assertFalse(thread.is_alive())

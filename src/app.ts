@@ -201,10 +201,19 @@ async function showCode(renew: boolean) {
     if (gen !== authGen || role !== 'local') return
     const previous = adapter.value
     adapter.replaceChildren()
-    for (const [ip, name] of Object.entries(result.addresses))
-      adapter.add(new Option(`${name} (${ip})`, ip, false, previous === ip))
+    for (const [ip, name] of Object.entries(result.addresses)) {
+      const option = new Option(`${name} (${ip})`, ip)
+      option.disabled = Boolean(result.bound && result.bound !== ip)
+      adapter.add(option)
+    }
+    const selected = result.bound || previous
+    if (Object.hasOwn(result.addresses, selected)) adapter.value = selected
     if (!adapter.length) {
       message.textContent = '방송 PC를 교회 내부망에 연결한 뒤 새 코드를 발급하세요.'
+      return
+    }
+    if (result.bound && adapter.value !== result.bound) {
+      message.textContent = 'HTTPS 실행 주소를 방송 PC의 사설 IPv4 주소로 바꿔 다시 실행하세요.'
       return
     }
     const draw = () => {

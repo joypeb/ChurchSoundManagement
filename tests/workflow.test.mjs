@@ -623,7 +623,8 @@ test('SPEC-004-AC11 SPEC-004-AC21 SPEC-004-AC22 SPEC-004-AC23 SPEC-004-AC24 SPEC
   await page.waitForFunction(() => document.querySelector('#auth').innerText.includes('인증 완료'))
   assert.equal(calls[0].path, '/api/devices')
   let addresses = { '10.0.0.1': '유선 LAN', '192.168.1.2': 'Wi-Fi' }
-  await page.route('**/api/pair', route => route.fulfill({ json: {addresses, pin:'000123', qr:'test'} }))
+  let bound
+  await page.route('**/api/pair', route => route.fulfill({ json: {addresses, bound, pin:'000123', qr:'test'} }))
   for (const button of await page.locator('.step-btn').all()) {
     await button.click()
     assert.ok(await page.isVisible('#pair') && await page.isVisible('#shutdown'))
@@ -641,6 +642,15 @@ test('SPEC-004-AC11 SPEC-004-AC21 SPEC-004-AC22 SPEC-004-AC23 SPEC-004-AC24 SPEC
     const box = await el.boundingBox()
     assert.ok(box.width >= 44 && box.height >= 44)
   }
+  bound = '10.0.0.1'
+  await page.click('#renew')
+  await page.locator('#address').filter({ hasText: /10\.0\.0\.1/ }).waitFor()
+  assert.ok(await page.locator('#adapter option').nth(1).isDisabled())
+  bound = '127.0.0.1'
+  await page.click('#renew')
+  await page.getByText(/HTTPS 실행 주소/).waitFor()
+  assert.ok(await page.isHidden('#pair-details'))
+  bound = null
   addresses = {}
   await page.click('#renew')
   await page.getByText(/교회 내부망에 연결한 뒤/).waitFor()

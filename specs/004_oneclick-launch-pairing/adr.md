@@ -65,6 +65,7 @@
 - 사설 주소로 실행하면 연동 프로그램은 같은 포트의 루프백에서도 HTTPS 요청을 처리한다. 두 주소는 인증 상태를 공유한다.
 - 실행 주소가 `localhost`이면 브라우저는 `localhost`로 접속한다. 그 외에는 브라우저가 `127.0.0.1`로 접속한다.
 - 운영자는 방송 PC와 태블릿의 접속 주소를 포함한 신뢰할 수 있는 인증서를 준비한다.
+- 특정 사설 주소에서 HTTPS를 실행하면 시스템은 해당 주소만 선택하도록 제한한다. 루프백 전용 실행에서는 코드를 발급하지 않고 실행 주소 변경을 안내한다.
 - 근거는 [OWASP의 요청 출처 검증 지침](https://cheatsheetseries.owasp.org/cheatsheets/Cross-Site_Request_Forgery_Prevention_Cheat_Sheet.html)과 [MDN의 쿠키 속성 설명](https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Set-Cookie)이다.
 
 ### 2.4 세션 판별과 화면 복귀

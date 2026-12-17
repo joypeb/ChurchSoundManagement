@@ -452,8 +452,11 @@ class ThreadingHTTPServer(http.server.ThreadingHTTPServer):
         return sid
 
     def pairing(self, renew, addresses):
-        if not addresses:
-            return {'addresses': {}}
+        bound = self.server_address[0] if hasattr(self, 'https_host') else None
+        if bound == '0.0.0.0':
+            bound = None
+        if not addresses or (bound and bound not in addresses):
+            return dict(addresses=addresses, bound=bound)
         if renew or not self.pair or monotonic() >= self.until:
             pin = self.last_pin
             while pin == self.last_pin:
@@ -462,7 +465,7 @@ class ThreadingHTTPServer(http.server.ThreadingHTTPServer):
             self.pair = dict(pin=pin, qr=secrets.token_urlsafe(24))
             self.until = monotonic() + 300
             self.failures = 0
-        return dict(self.pair, addresses=addresses)
+        return dict(self.pair, addresses=addresses, bound=bound)
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -484,7 +487,7 @@ class Handler(BaseHTTPRequestHandler):
         self.dest, port = self.connection.getsockname()[:2]
         self.secure = isinstance(self.connection, ssl.SSLSocket)
         hosts = [f'{self.dest}:{port}'] if self.dest == '127.0.0.1' or self.dest in adapters() else []
-        if self.secure and self.dest == self.server.server_address[0] and hasattr(self.server, 'https_host'):
+        if self.secure and hosts and self.dest == self.server.server_address[0] and hasattr(self.server, 'https_host'):
             hosts.append(f'{self.server.https_host}:{port}')
         host = self.headers.get('Host')
         origin = ('https://' if self.secure else 'http://') + str(host)
