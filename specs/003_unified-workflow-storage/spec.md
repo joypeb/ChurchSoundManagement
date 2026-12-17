@@ -1,6 +1,6 @@
 # SPEC-003: 통합 작업 흐름·UI 개편 및 내부 저장소
 
-- 상태: 승인됨
+- 상태: 완료됨
 - 선행 아이디어: [통합 작업 흐름·내부 저장소 개편 및 비개발자 원클릭 실행](../../ideas/2026-12-17_unified-ux-launcher.md)
 - 관련 문서: [adr.md](./adr.md) | [plan.md](./plan.md) | [review.md](./review.md) | [glossary.md](../../domain/glossary.md)
 
