@@ -717,3 +717,38 @@ test('SPEC-004-AC36 SPEC-004-AC37 원격 터치로 네 작업 단계 이동과 �
   assert.equal(await page.inputValue('#profile-name'),'새 예배')
   assert.equal(await page.locator('#pair:visible,#shutdown:visible').count(),0)
 })
+
+test('SPEC-004-AC33 SPEC-004-AC76 발급 중 연속 클릭과 대화상자 재진입은 같은 응답을 사용한다', async t => {
+  const { page } = await createApp(t)
+  await page.reload()
+  const renew = page.locator('#renew')
+  const requests = []
+  let release
+  const pending = new Promise(resolve => { release = resolve })
+  await page.route('**/api/pair', async route => {
+    const fresh = route.request().postDataJSON().new
+    requests.push(fresh)
+    if (fresh) await pending
+    const pin = fresh ? '222222' : '111111'
+    await route.fulfill({ json: { addresses: { '10.0.0.1': 'Wi-Fi' }, pin, qr: pin } })
+  })
+  await page.click('#pair')
+  await page.getByText('111111').waitFor()
+  const first = await page.getAttribute('#matrix', 'd')
+  const sent = page.waitForRequest('**/api/pair')
+  await renew.evaluate(button => { button.click(); button.click() })
+  await sent
+  const disabled = await renew.isDisabled()
+  await page.keyboard.press('Escape')
+  await page.click('#pair')
+  release()
+  assert.ok(disabled)
+  await page.getByText('222222').waitFor()
+  assert.notEqual(await page.getAttribute('#matrix', 'd'), first)
+  assert.deepEqual(requests, [false, true])
+  assert.ok(await renew.isEnabled())
+  await page.route('**/api/pair', route => route.abort())
+  await renew.click()
+  await page.getByText(/코드를 가져오지 못했습니다/).waitFor()
+  assert.ok(await renew.isEnabled())
+})

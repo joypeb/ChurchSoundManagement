@@ -10,8 +10,9 @@ import struct
 import subprocess
 import sys
 import threading
+import webbrowser
 import http.server
-from contextlib import suppress
+from contextlib import ExitStack, suppress
 from http.cookies import SimpleCookie, CookieError
 from http.server import BaseHTTPRequestHandler
 from launcher import proof, publish, SECRET
@@ -403,6 +404,12 @@ class ThreadingHTTPServer(http.server.ThreadingHTTPServer):
         self.stopping = False
         super().__init__(*args)
 
+    def issue_link(self):
+        with self.lock:
+            value = secrets.token_urlsafe(32)
+            self.link = value, monotonic() + 120
+            return value
+
     def role(self, sid):
         role, until = self.sessions.get(sid, (None, 0))
         return role if monotonic() < until else None
@@ -477,7 +484,7 @@ class Handler(BaseHTTPRequestHandler):
         self.dest, port = self.connection.getsockname()[:2]
         self.secure = isinstance(self.connection, ssl.SSLSocket)
         hosts = [f'{self.dest}:{port}'] if self.dest == '127.0.0.1' or self.dest in adapters() else []
-        if self.secure and hasattr(self.server, 'https_host'):
+        if self.secure and self.dest == self.server.server_address[0] and hasattr(self.server, 'https_host'):
             hosts.append(f'{self.server.https_host}:{port}')
         host = self.headers.get('Host')
         origin = ('https://' if self.secure else 'http://') + str(host)
@@ -515,10 +522,7 @@ class Handler(BaseHTTPRequestHandler):
         expected, self.challenge = self.challenge, None
         if not secrets.compare_digest(expected, value):
             return self.send_error(403)
-        launch = secrets.token_urlsafe(32)
-        with s.lock:
-            s.link = launch, monotonic() + 120
-        self._send_json(200, dict(launch=launch))
+        self._send_json(200, dict(launch=s.issue_link()))
 
     def _session_request(self, kind):
         s = self.server
@@ -528,7 +532,7 @@ class Handler(BaseHTTPRequestHandler):
             data = self._read_json(4096)
         except ValueError:
             return self.send_error(400)
-        addresses = adapters() if kind == 'pair' else None
+        addresses = adapters(names=True) if kind == 'pair' else None
         with s.lock:
             if s.stopping:
                 return self.send_error(503)
@@ -775,22 +779,44 @@ class Handler(BaseHTTPRequestHandler):
                 self.server.streams.pop(self.connection, None)
 
 
-if __name__ == '__main__':
-    if len(sys.argv) == 1:
-        server = ThreadingHTTPServer(('0.0.0.0', 8000), Handler)
-        server.secret = publish()
-    else:
-        host, cert, key = sys.argv[1:]
+def main(args, port=8000):
+    with ExitStack() as stack:
+        if not args:
+            server = stack.enter_context(ThreadingHTTPServer(('0.0.0.0', port), Handler))
+            server.secret = publish()
+            try:
+                server.serve_forever(.1)
+            finally:
+                if SECRET.exists() and SECRET.read_bytes() == server.secret:
+                    SECRET.unlink()
+            return
+
+        host, cert, key = args
         context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
         context.load_cert_chain(cert, key)
-        server = ThreadingHTTPServer((host, 8000), Handler)
-        server.socket = context.wrap_socket(server.socket, server_side=True)
+
+        def listen(address, handler, server_type):
+            listener = stack.enter_context(server_type(address, handler))
+            listener.socket = context.wrap_socket(listener.socket, server_side=True, do_handshake_on_connect=False)
+            return listener
+
+        server = listen((host, port), Handler, ThreadingHTTPServer)
         server.https_host = host
         server.token = os.environ.get('BRIDGE_TOKEN', '')
         server.secret = secrets.token_bytes(32)
-    with server:
-        try:
-            server.serve_forever(.1)
-        finally:
-            if len(sys.argv) == 1 and SECRET.exists() and SECRET.read_bytes() == server.secret:
-                SECRET.unlink()
+        # 사설 주소에만 바인딩한 경우에도 같은 세션 저장소로 루프백 요청을 처리한다.
+        if server.server_address[0] not in ('127.0.0.1', '0.0.0.0'):
+            local = listen(('127.0.0.1', server.server_port),
+                           lambda conn, addr, _: Handler(conn, addr, server), http.server.ThreadingHTTPServer)
+            threading.Thread(target=local.serve_forever, args=(.1,), daemon=True).start()
+            stack.callback(local.shutdown)
+
+        name = 'localhost' if host == 'localhost' else '127.0.0.1'
+        url = f'https://{name}:{server.server_port}/#launch={server.issue_link()}'
+        if not webbrowser.open(url):
+            sys.exit('기본 브라우저 설정을 확인하고 HTTPS 연동 프로그램을 다시 실행하세요.')
+        server.serve_forever(.1)
+
+
+if __name__ == '__main__':
+    main(sys.argv[1:])

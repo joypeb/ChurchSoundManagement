@@ -230,35 +230,83 @@ class LaunchTest(unittest.TestCase):
             self.assertEqual(self.call('store',cookie=self.local())[2],store)
 
     def test_tls(self):
-        """SPEC-004-AC91 HTTPS에서 Secure 쿠키와 장치·저장소 조회"""
+        """SPEC-004-AC91 HTTPS 기동부터 자동 인증, 장치·저장소 조회, 종료까지 확인한다."""
         import ssl
         import shutil
         import tempfile
         import subprocess
         from pathlib import Path
         from http.client import HTTPSConnection
+        from urllib.parse import urlsplit, parse_qs
+        from queue import Queue
         if not shutil.which('openssl'):
             self.skipTest('테스트 인증서 생성에 openssl 필요')
         with tempfile.TemporaryDirectory() as tmp:
-            pem = str(Path(tmp)/'test.pem')
+            root = Path(tmp)
+            cert, key = root/'cert.pem', root/'key.pem'
+            from network import adapters
+            private = next(iter(adapters()), None)
+            names = 'IP:127.0.0.1,DNS:localhost' + (f',IP:{private}' if private else '')
+            config = root/'openssl.cnf'
+            config.write_text('[req]\ndistinguished_name=dn\nx509_extensions=ext\n[dn]\n'
+                              f'[ext]\nsubjectAltName={names}\nbasicConstraints=critical,CA:TRUE\n')
             subprocess.run(['openssl','req','-x509','-newkey','rsa:2048','-nodes','-days','1',
-                            '-subj','/CN=localhost','-out',pem,'-keyout',pem],check=True,capture_output=True)
-            tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
-            tls.load_cert_chain(pem)
-            self.server.shutdown()
-            self.server.socket = tls.wrap_socket(self.server.socket,server_side=True)
-            threading.Thread(target=self.server.serve_forever,args=(.02,),daemon=True).start()
-            self.server.link = 'test-link',120
-            headers = {'Origin':self.origin.replace('http:', 'https:')}
-            with patch('bridge.audio',return_value={}), patch('bridge.STORE_PATH',Path(tmp)/'store.json'):
-                for path in ('exchange','devices','store'):
-                    with closing(HTTPSConnection(*self.server.server_address,context=ssl._create_unverified_context(),timeout=2)) as c:
-                        c.request('GET' if path=='store' else 'POST','/api/'+path,'{"launch":"test-link"}',headers)
-                        r = c.getresponse()
-                        self.assertEqual(r.status,200)
-                        r.read()
-                        if path == 'exchange':
-                            cookie = r.getheader('Set-Cookie')
-                            for flag in ['Secure','HttpOnly','SameSite=Strict','Path=/']:
-                                self.assertIn(flag,cookie)
-                            headers['Cookie'] = cookie.split(';')[0]
+                            '-config',config,'-subj','/CN=localhost','-out',cert,'-keyout',key],
+                           check=True,capture_output=True)
+            tls = ssl.create_default_context(cafile=str(cert))
+            for host in ['localhost', '0.0.0.0'] + ([private] if private else []):
+                opened = Queue()
+                with self.subTest(host=host), patch('bridge.webbrowser.open', side_effect=lambda url: opened.put(url) or True), \
+                     patch('bridge.audio',return_value={}), patch('bridge.STORE_PATH',root/'store.json'):
+                    thread = threading.Thread(target=bridge.main, args=([host,cert,key],0), daemon=True)
+                    thread.start()
+                    url = urlsplit(opened.get(timeout=3))
+                    self.assertEqual(url.scheme, 'https')
+                    self.assertEqual(url.hostname, 'localhost' if host == 'localhost' else '127.0.0.1')
+                    link = parse_qs(url.fragment)['launch'][0]
+                    headers = {'Origin':'https://' + url.netloc}
+
+                    def request(path, data=None, address=url.hostname):
+                        actual = headers if address == url.hostname else {'Origin':f'https://{address}:{url.port}'}
+                        with closing(HTTPSConnection(address,url.port,context=tls,timeout=3)) as c:
+                            c.request('GET' if data is None else 'POST','/api/'+path,
+                                      None if data is None else json.dumps(data),actual)
+                            r = c.getresponse()
+                            return r.status, r.getheader('Set-Cookie',''), r.read()
+                    if host == private:
+                        self.assertEqual(request('exchange',{'launch':link},private)[0],401)
+                    status, cookie, body = request('exchange',{'launch':link})
+                    self.assertEqual((status,json.loads(body)),(200,'local'))
+                    for flag in ['Secure','HttpOnly','SameSite=Strict','Path=/']:
+                        self.assertIn(flag,cookie)
+                    self.assertEqual(request('exchange',{'launch':link})[0],401)
+                    headers['Cookie'] = cookie.split(';')[0]
+                    self.assertEqual(json.loads(request('session')[2]),'local')
+                    self.assertEqual(request('devices',{})[0],200)
+                    self.assertEqual(request('store')[0],200)
+                    if host == private:
+                        pin = json.loads(request('pair',{})[2])['pin']
+                        self.assertEqual(json.loads(request('exchange',{'pin':pin},private)[2]),'remote')
+                    self.assertEqual(request('shutdown',{})[0],200)
+                    thread.join(2)
+                    self.assertFalse(thread.is_alive())
+
+
+class AdapterTest(unittest.TestCase):
+    def test_address_check(self):
+        """SPEC-004-AC22 SPEC-004-AC87 주소 검증은 이름 조회 없이 매번 현재 주소를 읽는다."""
+        import network
+        import subprocess
+        rows = [('10.0.0.1', 'en0')]
+        with patch('network.sys.platform', 'darwin'), patch('network.unix_addresses', return_value=rows), \
+             patch('network.subprocess.run') as run:
+            self.assertEqual(network.adapters(), {'10.0.0.1':'en0'})
+            rows[0] = ('10.0.0.2','en0')
+            self.assertEqual(network.adapters(), {'10.0.0.2':'en0'})
+            run.assert_not_called()
+            run.return_value.stdout = 'Hardware Port: Wi-Fi\nDevice: en0\n'
+            self.assertEqual(network.adapters(names=True), {'10.0.0.2':'Wi-Fi'})
+            self.assertGreater(run.call_args.kwargs['timeout'], 0)
+            for failure in (OSError(), subprocess.TimeoutExpired('networksetup', 1)):
+                run.side_effect = failure
+                self.assertEqual(network.adapters(names=True), {'10.0.0.2':'en0'})

@@ -9,14 +9,6 @@ def unix_addresses():
     class Interface(c.Structure):
         _fields_ = [('next', c.c_void_p), ('name', c.c_char_p), ('flags', c.c_uint),
                     ('addr', c.POINTER(c.c_ubyte))]
-    names = {}
-    if sys.platform == 'darwin':
-        ports = subprocess.run(['/usr/sbin/networksetup', '-listallhardwareports'],
-                               capture_output=True, text=True).stdout
-        for block in ports.split('\n\n'):
-            fields = dict(line.split(': ', 1) for line in block.splitlines() if ': ' in line)
-            if 'Device' in fields:
-                names[fields['Device']] = fields.get('Hardware Port', fields['Device'])
     libc = c.CDLL(None)
     head = c.c_void_p()
     if libc.getifaddrs(c.byref(head)):
@@ -28,7 +20,7 @@ def unix_addresses():
             ptr = row.next
             if row.flags & 1 and row.addr and row.addr[int(sys.platform == 'darwin')] == socket.AF_INET:
                 name = row.name.decode(errors='replace')
-                yield socket.inet_ntoa(bytes(row.addr[4:8])), names.get(name, name)
+                yield socket.inet_ntoa(bytes(row.addr[4:8])), name
     finally:
         libc.freeifaddrs(head)
 
@@ -61,7 +53,22 @@ def windows_addresses():
             addr = entry.next
 
 
-def adapters():
+def hardware_names():
+    try:
+        ports = subprocess.run(['/usr/sbin/networksetup', '-listallhardwareports'],
+                               capture_output=True, text=True, check=True, timeout=1).stdout
+    except (OSError, subprocess.SubprocessError, UnicodeError):
+        return {}
+    names = {}
+    for block in ports.split('\n\n'):
+        fields = dict(line.split(': ', 1) for line in block.splitlines() if ': ' in line)
+        if 'Device' in fields and 'Hardware Port' in fields:
+            names[fields['Device']] = fields['Hardware Port']
+    return names
+
+
+def adapters(*, names=False):
     ranges = [ipaddress.ip_network(net) for net in ('10.0.0.0/8','172.16.0.0/12','192.168.0.0/16')]
     rows = windows_addresses() if sys.platform == 'win32' else unix_addresses()
-    return {ip:name for ip, name in rows if any(ipaddress.ip_address(ip) in net for net in ranges)}
+    labels = hardware_names() if names and sys.platform == 'darwin' else {}
+    return {ip:labels.get(name, name) for ip, name in rows if any(ipaddress.ip_address(ip) in net for net in ranges)}

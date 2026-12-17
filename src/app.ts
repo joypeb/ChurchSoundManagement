@@ -189,14 +189,16 @@ async function connect() {
 const adapter = document.querySelector<HTMLSelectElement>('#adapter')!
 const message = document.getElementById('pair-message')!
 const details = document.getElementById('pair-details')!
-let requestId = 0
+const renewButton = document.querySelector<HTMLButtonElement>('#renew')!
 async function showCode(renew: boolean) {
-  const id = ++requestId
+  if (renewButton.disabled) return
+  renewButton.disabled = true
+  const gen = authGen
   details.hidden = true
   message.textContent = '접속 주소를 확인하고 있습니다.'
   try {
     const result = await post('pair', { new: renew })
-    if (id !== requestId || role !== 'local') return
+    if (gen !== authGen || role !== 'local') return
     const previous = adapter.value
     adapter.replaceChildren()
     for (const [ip, name] of Object.entries(result.addresses))
@@ -217,13 +219,15 @@ async function showCode(renew: boolean) {
     message.textContent = 'QR 코드를 스캔하거나 아래 주소에서 PIN을 입력하세요. 발급 후 5분 안에 한 대만 연결할 수 있습니다.'
   } catch {
     message.textContent = '코드를 가져오지 못했습니다. 방송 PC의 연결을 확인하세요.'
+  } finally {
+    renewButton.disabled = false
   }
 }
 pair.onclick = () => {
   dialog.showModal()
   void showCode(false)
 }
-document.getElementById('renew')!.onclick = () => showCode(true)
+renewButton.onclick = () => showCode(true)
 document.getElementById('revoke')!.onclick = async () => {
   try {
     await post('revoke')

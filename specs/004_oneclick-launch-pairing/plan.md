@@ -10,7 +10,7 @@
 - [x] 3. 구현 전에 2차 검토 결과를 반영하고 요구사항과 수용 기준을 대조한다.
 - [x] 4. 각 테스트 이름 또는 주석에 해당 수용 기준 ID를 개별 표기한다.
 - [x] 5. `tests/test_bridge.py`에 주소·출처·권한 검사를 추가한다 (`SPEC-004-AC39`, `SPEC-004-AC40`, `SPEC-004-AC41`, `SPEC-004-AC42`, `SPEC-004-AC69`, `SPEC-004-AC70`, `SPEC-004-AC87`, `SPEC-004-AC90`).
-- [x] 6. Bearer 단독 인증·출력 보호·기존 HTTPS 실행과 Secure 쿠키를 검증한다 (`SPEC-004-AC66`, `SPEC-004-AC67`, `SPEC-004-AC68`, `SPEC-004-AC91`).
+- [x] 6. Bearer 단독 인증·출력 보호·기존 HTTPS 실행의 자동 인증과 Secure 쿠키를 검증한다 (`SPEC-004-AC66`, `SPEC-004-AC67`, `SPEC-004-AC68`, `SPEC-004-AC91`).
 - [x] 7. `bridge.py`에 TCP 상대 주소·Host·Origin·세션 종류별 검사를 적용한다.
 - [x] 8. 루프백 신원 증명·잔여 비밀 파일·포트 충돌·기동 지연을 테스트한다 (`SPEC-004-AC6`, `SPEC-004-AC7`, `SPEC-004-AC54`, `SPEC-004-AC55`, `SPEC-004-AC56`).
 - [x] 9. 1회용 진입 링크의 교환·만료·재발급·동시 제출·외부 거부를 테스트한다 (`SPEC-004-AC8`, `SPEC-004-AC9`, `SPEC-004-AC10`, `SPEC-004-AC50`, `SPEC-004-AC51`, `SPEC-004-AC71`, `SPEC-004-AC72`, `SPEC-004-AC73`).

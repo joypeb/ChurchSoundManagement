@@ -61,6 +61,10 @@
 - 태블릿 연결 코드 조회도 로컬 세션으로 제한한다. 로컬 세션 전용 요청에는 Bearer 인증을 대체 수단으로 허용하지 않는다.
 - 기존 `bridge.py host cert key` HTTPS 실행을 유지한다. HTTPS에서는 `https://` 출처와 `Secure` 쿠키를 사용하며, 허용 목적지 `Host`는 `127.0.0.1`·현재 사설 IPv4와 함께 CLI로 지정한 `host`도 포함한다.
 - 기존 HTTPS 실행은 수동 실행 경로다. 원클릭 런처는 HTTPS 실행을 HTTP로 전환하거나 재사용하지 않는다.
+- HTTPS 실행 시 연동 프로그램은 기본 브라우저에서 1회용 진입 링크를 연다. 링크는 HTTP 실행과 같은 발급·교환 규칙을 따른다.
+- 사설 주소로 실행하면 연동 프로그램은 같은 포트의 루프백에서도 HTTPS 요청을 처리한다. 두 주소는 인증 상태를 공유한다.
+- 실행 주소가 `localhost`이면 브라우저는 `localhost`로 접속한다. 그 외에는 브라우저가 `127.0.0.1`로 접속한다.
+- 운영자는 방송 PC와 태블릿의 접속 주소를 포함한 신뢰할 수 있는 인증서를 준비한다.
 - 근거는 [OWASP의 요청 출처 검증 지침](https://cheatsheetseries.owasp.org/cheatsheets/Cross-Site_Request_Forgery_Prevention_Cheat_Sheet.html)과 [MDN의 쿠키 속성 설명](https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Set-Cookie)이다.
 
 ### 2.4 세션 판별과 화면 복귀
@@ -86,8 +90,10 @@
 - macOS에서는 [getifaddrs](https://developer.apple.com/library/archive/documentation/System/Conceptual/ManPages_iPhoneOS/man3/getifaddrs.3.html)로 주소와 인터페이스 이름을 읽는다. `networksetup -listallhardwareports`의 장치 이름으로 Wi-Fi와 유선 LAN을 구분한다.
 - Windows에서는 [GetAdaptersAddresses](https://learn.microsoft.com/en-us/windows/win32/api/iphlpapi/nf-iphlpapi-getadaptersaddresses)로 IPv4 유니캐스트 주소와 어댑터 이름·유형을 읽는다.
 - `10.0.0.0/8`·`172.16.0.0/12`·`192.168.0.0/16`만 선택 목록에 포함한다. VPN·가상 어댑터도 이름을 표시하고 유형을 모르면 추측하지 않는다.
-- 대화상자를 열 때 목록을 갱신한다. 요청별 목적지 검증에도 현재 주소를 사용한다. 사설 주소가 없으면 발급을 중단하고 내부망 연결을 안내한다.
+- macOS에서는 태블릿 연결 코드 요청 시에만 장치 이름을 조회한다. 조회에 실패하거나 1초를 초과하면 인터페이스 이름을 표시한다.
+- 대화상자를 열 때 목록을 갱신한다. 요청별 목적지 검증은 장치 이름 조회 없이 현재 주소를 사용한다. 사설 주소가 없으면 발급을 중단하고 내부망 연결을 안내한다.
 - 연동 프로그램 전체에서 유효한 태블릿 연결 코드는 한 쌍뿐이다. 대화상자를 열 때 유효한 쌍이 없으면 한 쌍을 발급한다.
+- 같은 화면에서 발급이 끝나기 전까지 새 코드 발급 버튼을 비활성화한다. 대화상자를 다시 열어도 진행 중인 요청의 결과를 사용한다.
 - 대화상자를 다시 열면 기존 유효한 쌍을 재사용한다. 선택 주소 변경 시 접속 주소와 QR 코드의 호스트만 변경한다.
 - 외부 패키지나 외부 서비스 없이 순수 SVG로 QR 코드를 만든다. QR 코드의 난수는 6자리 숫자 PIN과 독립적이다.
 - PIN은 선행 0을 보존한다. 연동 프로그램은 숫자 6자리가 아닌 PIN을 인증 시도 전에 거부해 입력 실수로 인한 잠금을 줄인다.
