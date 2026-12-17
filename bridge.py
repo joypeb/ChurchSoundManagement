@@ -1,17 +1,315 @@
 import ipaddress
 import json
 import math
+import os
+import re
 import secrets
-import ssl
 import socket
+import ssl
 import struct
 import subprocess
 import sys
+import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from time import monotonic
 
 PORT = 10023
+STORE_PATH = Path(__file__).parent / 'data' / 'store.json'
+STORE_LOCK = threading.Lock()
+ID_RE = re.compile(r'^[A-Za-z0-9-]+$')
+FIXED_TYPES = {'main': (0.9, 1.0), 'monitor': (1.0, 0.75), 'sub': (1.2, 1.0), 'mic': (0.8, 0.8)}
+ALL_TYPES = {'stage', 'seats', *FIXED_TYPES}
+ROLES = {
+    '미할당', '리드 보컬', '서브 보컬', '어쿠스틱 기타', '일렉 기타',
+    '베이스', '피아노', '세컨 피아노', '드럼', '기타 입력',
+}
+STATIC_FILES = {
+    '/': ('index.html', 'text/html; charset=utf-8'),
+    '/index.html': ('index.html', 'text/html; charset=utf-8'),
+    '/inputs.html': ('index.html', 'text/html; charset=utf-8'),
+    '/app.css': ('app.css', 'text/css; charset=utf-8'),
+    '/dist/app.js': ('dist/app.js', 'text/javascript; charset=utf-8'),
+    '/dist/editor.js': ('dist/editor.js', 'text/javascript; charset=utf-8'),
+    '/dist/inputs.js': ('dist/inputs.js', 'text/javascript; charset=utf-8'),
+    '/dist/model.js': ('dist/model.js', 'text/javascript; charset=utf-8'),
+    '/dist/store.js': ('dist/store.js', 'text/javascript; charset=utf-8'),
+}
+EPS = 1e-10
+
+
+class StoreCorruptError(Exception):
+    pass
+
+
+def _num(v):
+    return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
+
+
+def _in_range(v, lo, hi):
+    return _num(v) and lo <= v <= hi
+
+
+def _edges(v):
+    return [(v[i], v[(i + 1) % len(v)]) for i in range(len(v))]
+
+
+def _cross(o, a, b):
+    return (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0])
+
+
+def _on_line(a, b, p):
+    return (
+        abs(_cross(a, b, p)) < EPS
+        and (p[0] - a[0]) * (p[0] - b[0]) <= EPS
+        and (p[1] - a[1]) * (p[1] - b[1]) <= EPS
+    )
+
+
+def _crosses(a, b, c, d):
+    return _cross(a, b, c) * _cross(a, b, d) < 0 and _cross(c, d, a) * _cross(c, d, b) < 0
+
+
+def _inside(v, p):
+    hit = False
+    for a, b in _edges(v):
+        if _on_line(a, b, p):
+            return True
+        if (a[1] > p[1]) != (b[1] > p[1]) and _cross(a, b, p) * (b[1] - a[1]) > 0:
+            hit = not hit
+    return hit
+
+
+def _corners(item):
+    rad = math.radians(item['angle'])
+    c, s = math.cos(rad), math.sin(rad)
+    w, h, x, y = item['w'] / 2, item['h'] / 2, item['x'], item['y']
+    return [
+        [x + (i * w) * c - (j * h) * s, y + (i * w) * s + (j * h) * c]
+        for i, j in ((-1, -1), (1, -1), (1, 1), (-1, 1))
+    ]
+
+
+def _fits(v, item):
+    box = _corners(item)
+    if not _inside(v, [item['x'], item['y']]) or not all(_inside(v, pt) for pt in box):
+        return False
+    sides = _edges(box)
+    for a, b in _edges(v):
+        lo, hi = 0.0, 1.0
+        cut = True
+        for c, d in sides:
+            start = _cross(c, d, a) - EPS
+            end = _cross(c, d, b) - EPS
+            if start <= 0 and end <= 0:
+                cut = False
+                break
+            if start <= 0:
+                lo = max(lo, start / (start - end))
+            if end <= 0:
+                hi = min(hi, start / (start - end))
+        if cut and lo < hi:
+            return False
+    return True
+
+
+def validate_room(r):
+    if not isinstance(r, dict):
+        raise ValueError('배치 형식이 올바르지 않습니다.')
+    name = r.get('name')
+    if not isinstance(name, str) or not name.strip() or len(name) > 60:
+        raise ValueError('공간 이름은 1~60자로 입력하세요. 공백만 입력할 수 없습니다.')
+    width, depth = r.get('width'), r.get('depth')
+    if not (_in_range(width, 3, 100) and _in_range(depth, 3, 100)):
+        raise ValueError('폭과 깊이는 3~100 m로 입력하세요.')
+    points = r.get('points')
+    if points is not None:
+        if not isinstance(points, list):
+            raise ValueError('공간 외곽 형식이 올바르지 않습니다.')
+        v = points
+    else:
+        v = [[0, 0], [width, 0], [width, depth], [0, depth]]
+    if len(v) < 3 or len(v) > 48 or not all(
+        isinstance(p, list) and len(p) == 2 and _num(p[0]) and _num(p[1]) for p in v
+    ):
+        raise ValueError('공간 외곽은 3~48개의 유한한 꼭짓점으로 구성해야 합니다.')
+    area_val = abs(sum(_cross([0, 0], a, b) for a, b in _edges(v)) / 2)
+    wall_edges = _edges(v)
+    if area_val <= 1:
+        raise ValueError('공간 면적은 1 m²를 초과해야 합니다.')
+    for i, (a, b) in enumerate(wall_edges):
+        if math.hypot(a[0] - b[0], a[1] - b[1]) <= 0.15 + 1e-13:
+            raise ValueError('각 벽 길이는 0.15 m를 초과해야 합니다.')
+        for j, (c, d) in enumerate(wall_edges):
+            if i != j and (_crosses(a, b, c, d) or (c != a and c != b and _on_line(a, b, c))):
+                raise ValueError('공간 외곽에 교차나 중첩이 있습니다.')
+    xs, ys = [p[0] for p in v], [p[1] for p in v]
+    left, top = min(xs), min(ys)
+    tol = 1e-7 + 1e-13
+    if any(abs(val) > tol for val in (left, top, max(xs) - left - width, max(ys) - top - depth)):
+        raise ValueError('공간 외곽의 원점 또는 치수가 일치하지 않습니다.')
+    items = r.get('items')
+    if not isinstance(items, list) or len(items) > 300:
+        raise ValueError('항목 목록은 최대 300개입니다.')
+    clean_items = []
+    for p in items:
+        if not isinstance(p, dict) or p.get('type') not in ALL_TYPES:
+            raise ValueError('등록되지 않은 항목 종류입니다.')
+        vals = [p.get(k) for k in ('x', 'y', 'w', 'h', 'angle')]
+        if not all(_num(x) for x in vals) or not _in_range(vals[4], 0, 360) or vals[4] == 360:
+            raise ValueError('항목 좌표, 크기와 각도를 확인하세요.')
+        item = {'type': p['type'], 'x': vals[0], 'y': vals[1], 'w': vals[2], 'h': vals[3], 'angle': vals[4]}
+        if not (_in_range(item['w'], 0.5, 100) and _in_range(item['h'], 0.5, 100)):
+            raise ValueError('항목 크기가 허용 범위를 벗어났습니다.')
+        if item['type'] in FIXED_TYPES and (item['w'], item['h']) != FIXED_TYPES[item['type']]:
+            raise ValueError('고정 크기 항목의 크기가 일치하지 않습니다.')
+        if not _fits(v, item):
+            raise ValueError('항목 본체가 공간 외곽을 벗어났습니다.')
+        clean_items.append(item)
+    clean = {'name': name, 'width': width, 'depth': depth, 'items': clean_items}
+    if points is not None:
+        clean['points'] = [[p[0], p[1]] for p in points]
+    return clean
+
+
+def _valid_ip(ip):
+    if not isinstance(ip, str):
+        return False
+    try:
+        return str(ipaddress.IPv4Address(ip)) == ip
+    except ValueError:
+        return False
+
+
+def validate_settings(s):
+    if not isinstance(s, dict):
+        raise ValueError('입력 설정 형식이 올바르지 않습니다.')
+    x32, usb, mic, channels = s.get('x32'), s.get('usb'), s.get('mic'), s.get('channels')
+    if not isinstance(x32, dict) or not _valid_ip(x32.get('ip')):
+        raise ValueError('X32 IPv4 주소를 확인하세요.')
+    if not isinstance(usb, dict):
+        raise ValueError('USB 방송 입력을 확인하세요.')
+    usb_dev, left, right = usb.get('device'), usb.get('left'), usb.get('right')
+    if (
+        not isinstance(usb_dev, str) or not usb_dev.strip()
+        or not isinstance(left, int) or isinstance(left, bool) or left < 1
+        or not isinstance(right, int) or isinstance(right, bool) or right < 1
+        or left == right
+    ):
+        raise ValueError('USB 방송 입력과 좌우 입력 번호를 확인하세요.')
+    if not isinstance(mic, dict) or not isinstance(mic.get('device'), str) or not mic['device'].strip():
+        raise ValueError('UMIK-1 장치를 확인하세요.')
+    if not isinstance(channels, list) or len(channels) != 32:
+        raise ValueError('입력 채널 32개가 필요합니다.')
+    clean_channels = []
+    for i, ch in enumerate(channels):
+        if not isinstance(ch, dict):
+            raise ValueError(f'CH {i + 1} 형식이 올바르지 않습니다.')
+        cname, role, custom = ch.get('name'), ch.get('role'), ch.get('custom')
+        if not isinstance(cname, str) or len(cname) > 40 or role not in ROLES or not isinstance(custom, str):
+            raise ValueError(f'CH {i + 1} 입력 이름 또는 역할을 확인하세요.')
+        trimmed = custom.strip()
+        if role == '기타 입력':
+            if not trimmed or len(trimmed) > 40:
+                raise ValueError(f'CH {i + 1} 직접 입력 역할명은 1~40자입니다.')
+        elif custom != '':
+            raise ValueError(f'CH {i + 1} 직접 입력 역할명을 비워야 합니다.')
+        clean_channels.append({'name': cname, 'role': role, 'custom': trimmed if role == '기타 입력' else ''})
+    # 연결 상태·확인 시각·미터 값은 영속 저장 내용에서 제외한다.
+    return {
+        'x32': {'ip': x32['ip']},
+        'usb': {'device': usb_dev, 'left': left, 'right': right},
+        'mic': {'device': mic['device']},
+        'channels': clean_channels,
+    }
+
+
+def validate_profile(entry_id, data):
+    if not isinstance(data, dict):
+        raise ValueError('예배 프로필 형식이 올바르지 않습니다.')
+    raw_name = data.get('name')
+    if not isinstance(raw_name, str):
+        raise ValueError('예배 프로필 이름을 입력하세요.')
+    name = raw_name.strip()
+    if not name or len(name) > 60:
+        raise ValueError('예배 프로필 이름은 1~60자입니다.')
+    room_id = data.get('roomId')
+    if room_id is not None:
+        if not isinstance(room_id, str) or not ID_RE.fullmatch(room_id):
+            raise ValueError('연결 공간 식별자가 올바르지 않습니다.')
+    settings = validate_settings(data.get('settings'))
+    return {'id': entry_id, 'name': name, 'roomId': room_id, 'settings': settings}
+
+
+def _empty_store():
+    return {'rooms': {}, 'profiles': {}, 'state': {'lastRoomId': None, 'lastProfileId': None}}
+
+
+def load_store():
+    if not STORE_PATH.exists():
+        return _empty_store()
+    try:
+        raw = json.loads(STORE_PATH.read_text(encoding='utf-8'))
+        if not isinstance(raw, dict):
+            raise ValueError('최상위 객체가 아닙니다.')
+        raw_rooms, raw_profiles, raw_state = raw.get('rooms'), raw.get('profiles'), raw.get('state')
+        if not isinstance(raw_rooms, dict) or not isinstance(raw_profiles, dict) or not isinstance(raw_state, dict):
+            raise ValueError('필수 항목이 누락되었습니다.')
+        rooms = {}
+        for rid in sorted(raw_rooms):
+            if not isinstance(rid, str) or not ID_RE.fullmatch(rid):
+                raise ValueError('잘못된 공간 식별자입니다.')
+            entry = raw_rooms[rid]
+            if not isinstance(entry, dict) or entry.get('id') != rid:
+                raise ValueError('공간 항목 형식이 올바르지 않습니다.')
+            rooms[rid] = {'id': rid, 'room': validate_room(entry.get('room'))}
+        profiles = {}
+        for pid in sorted(raw_profiles):
+            if not isinstance(pid, str) or not ID_RE.fullmatch(pid):
+                raise ValueError('잘못된 예배 프로필 식별자입니다.')
+            entry = raw_profiles[pid]
+            if not isinstance(entry, dict) or entry.get('id') != pid:
+                raise ValueError('예배 프로필 항목 형식이 올바르지 않습니다.')
+            profiles[pid] = validate_profile(pid, entry)
+        last_room = raw_state.get('lastRoomId')
+        last_profile = raw_state.get('lastProfileId')
+        for val in (last_room, last_profile):
+            if val is not None and (not isinstance(val, str) or not ID_RE.fullmatch(val)):
+                raise ValueError('마지막 선택 기록이 올바르지 않습니다.')
+        return {
+            'rooms': rooms,
+            'profiles': profiles,
+            'state': {'lastRoomId': last_room, 'lastProfileId': last_profile},
+        }
+    except (OSError, ValueError, TypeError) as err:
+        raise StoreCorruptError(f'내부 저장소를 읽을 수 없습니다: {err}') from err
+
+
+def save_store(data):
+    ordered = {
+        'rooms': {k: data['rooms'][k] for k in sorted(data['rooms'])},
+        'profiles': {k: data['profiles'][k] for k in sorted(data['profiles'])},
+        'state': {
+            'lastRoomId': data['state'].get('lastRoomId'),
+            'lastProfileId': data['state'].get('lastProfileId'),
+        },
+    }
+    STORE_PATH.parent.mkdir(parents=True, exist_ok=True)
+    tmp = STORE_PATH.with_name(f'{STORE_PATH.name}.{secrets.token_hex(6)}.tmp')
+    try:
+        payload = json.dumps(ordered, ensure_ascii=False, indent=2).encode('utf-8')
+        with open(tmp, 'wb') as f:
+            f.write(payload)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, STORE_PATH)
+    except OSError:
+        try:
+            tmp.unlink(missing_ok=True)
+        except OSError:
+            pass
+        raise
+    return ordered
 
 
 def osc(*fields):
@@ -82,36 +380,159 @@ def audio(kind, target):
 class Handler(BaseHTTPRequestHandler):
     timeout = 5
 
-    def do_GET(self):
-        path = self.path
-        if path == '/':
-            path = '/index.html'
-        if path not in ('/inputs.html', '/index.html', '/dist/inputs.js', '/dist/editor.js', '/dist/model.js'):
-            return self.send_error(404)
+    def _authorized(self):
+        token = getattr(self.server, 'token', '')
+        return bool(token) and secrets.compare_digest(
+            self.headers.get('Authorization', '').encode(), b'Bearer ' + token.encode()
+        )
+
+    def _send_json(self, status, data):
+        payload = json.dumps(data, ensure_ascii=False).encode('utf-8')
+        self.send_response(status)
+        self.send_header('Content-Type', 'application/json; charset=utf-8')
+        self.send_header('Cache-Control', 'no-store')
+        self.send_header('Content-Length', str(len(payload)))
+        self.end_headers()
+        self.wfile.write(payload)
+
+    def _read_json(self, limit):
         try:
-            content = Path(__file__).parent.joinpath(path[1:]).read_bytes()
+            n = int(self.headers.get('Content-Length', '0'))
+            if not 0 < n <= limit:
+                raise ValueError('요청 본문 크기가 올바르지 않습니다.')
+            data = json.loads(self.rfile.read(n))
+            if not isinstance(data, dict):
+                raise ValueError('요청 형식이 올바르지 않습니다.')
+            return data
+        except (ValueError, TypeError) as err:
+            raise ValueError(str(err)) from err
+
+    def do_GET(self):
+        path = self.path.split('?', 1)[0]
+        if path.startswith('/api/'):
+            if not self._authorized():
+                return self.send_error(401)
+            if path == '/api/store':
+                try:
+                    with STORE_LOCK:
+                        data = load_store()
+                    return self._send_json(200, data)
+                except StoreCorruptError as err:
+                    return self._send_json(500, {'error': str(err)})
+            return self.send_error(404)
+        entry = STATIC_FILES.get(path)
+        if not entry:
+            return self.send_error(404)
+        rel, mime = entry
+        try:
+            content = Path(__file__).parent.joinpath(rel).read_bytes()
         except FileNotFoundError:
             return self.send_error(404)
         except OSError:
             return self.send_error(500)
         self.send_response(200)
-        self.send_header('Content-Type', 'text/javascript' if path.endswith('.js') else 'text/html; charset=utf-8')
+        self.send_header('Content-Type', mime)
         self.end_headers()
         self.wfile.write(content)
 
+    def do_PUT(self):
+        if not self._authorized():
+            return self.send_error(401)
+        path = self.path.split('?', 1)[0]
+        try:
+            if path == '/api/store/state':
+                body = self._read_json(4096)
+                with STORE_LOCK:
+                    store = load_store()
+                    for key in ('lastRoomId', 'lastProfileId'):
+                        if key in body:
+                            val = body[key]
+                            if val is not None and (not isinstance(val, str) or not ID_RE.fullmatch(val)):
+                                raise ValueError('선택 식별자가 올바르지 않습니다.')
+                            store['state'][key] = val
+                    return self._send_json(200, save_store(store))
+            if path.startswith('/api/store/rooms/'):
+                rid = path.removeprefix('/api/store/rooms/')
+                if not ID_RE.fullmatch(rid):
+                    raise ValueError('공간 식별자가 올바르지 않습니다.')
+                body = self._read_json(262144)
+                clean_room = validate_room(body.get('room'))
+                select = body.get('select', True)
+                if not isinstance(select, bool):
+                    raise ValueError('select 값이 올바르지 않습니다.')
+                with STORE_LOCK:
+                    store = load_store()
+                    store['rooms'][rid] = {'id': rid, 'room': clean_room}
+                    if select:
+                        store['state']['lastRoomId'] = rid
+                    return self._send_json(200, save_store(store))
+            if path.startswith('/api/store/profiles/'):
+                pid = path.removeprefix('/api/store/profiles/')
+                if not ID_RE.fullmatch(pid):
+                    raise ValueError('예배 프로필 식별자가 올바르지 않습니다.')
+                body = self._read_json(65536)
+                clean_profile = validate_profile(pid, body)
+                select = body.get('select', True)
+                if not isinstance(select, bool):
+                    raise ValueError('select 값이 올바르지 않습니다.')
+                with STORE_LOCK:
+                    store = load_store()
+                    store['profiles'][pid] = clean_profile
+                    if select:
+                        store['state']['lastProfileId'] = pid
+                    return self._send_json(200, save_store(store))
+            return self.send_error(404)
+        except ValueError as err:
+            return self._send_json(400, {'error': str(err)})
+        except (StoreCorruptError, OSError) as err:
+            return self._send_json(500, {'error': str(err)})
+
+    def do_DELETE(self):
+        if not self._authorized():
+            return self.send_error(401)
+        path = self.path.split('?', 1)[0]
+        try:
+            if path.startswith('/api/store/rooms/'):
+                rid = path.removeprefix('/api/store/rooms/')
+                if not ID_RE.fullmatch(rid):
+                    raise ValueError('공간 식별자가 올바르지 않습니다.')
+                with STORE_LOCK:
+                    store = load_store()
+                    if rid not in store['rooms']:
+                        return self._send_json(404, {'error': '저장된 배치를 찾을 수 없습니다.'})
+                    del store['rooms'][rid]
+                    for profile in store['profiles'].values():
+                        if profile.get('roomId') == rid:
+                            profile['roomId'] = None
+                    if store['state'].get('lastRoomId') == rid:
+                        store['state']['lastRoomId'] = sorted(store['rooms'])[0] if store['rooms'] else None
+                    return self._send_json(200, save_store(store))
+            if path.startswith('/api/store/profiles/'):
+                pid = path.removeprefix('/api/store/profiles/')
+                if not ID_RE.fullmatch(pid):
+                    raise ValueError('예배 프로필 식별자가 올바르지 않습니다.')
+                with STORE_LOCK:
+                    store = load_store()
+                    if pid not in store['profiles']:
+                        return self._send_json(404, {'error': '저장된 예배 프로필을 찾을 수 없습니다.'})
+                    del store['profiles'][pid]
+                    if store['state'].get('lastProfileId') == pid:
+                        store['state']['lastProfileId'] = None
+                    return self._send_json(200, save_store(store))
+            return self.send_error(404)
+        except ValueError as err:
+            return self._send_json(400, {'error': str(err)})
+        except (StoreCorruptError, OSError) as err:
+            return self._send_json(500, {'error': str(err)})
+
     def do_POST(self):
-        if not secrets.compare_digest(self.headers.get('Authorization','').encode(), b'Bearer '+self.server.token.encode()):
+        if not self._authorized():
             return self.send_error(401)
         kind = self.path.removeprefix('/api/')
-        if kind not in ('devices','usb','mic','x32'):
+        if kind not in ('devices', 'usb', 'mic', 'x32'):
             return self.send_error(403)
         try:
-            n = int(self.headers.get('Content-Length','0'))
-            if not 0 < n <= 4096:
-                raise ValueError
-            target = json.loads(self.rfile.read(n))
-            if not isinstance(target, dict):
-                raise ValueError
+            target = self._read_json(4096)
             if kind == 'x32':
                 ip = str(ipaddress.IPv4Address(target['ip']))
                 if ip != target['ip'] or len(target) != 1:
@@ -119,12 +540,12 @@ class Handler(BaseHTTPRequestHandler):
         except (ValueError, KeyError, TypeError):
             return self.send_error(400)
         self.send_response(200)
-        self.send_header('Content-Type','application/x-ndjson')
-        self.send_header('Cache-Control','no-store')
+        self.send_header('Content-Type', 'application/x-ndjson')
+        self.send_header('Cache-Control', 'no-store')
         self.end_headers()
 
         def send(value):
-            self.wfile.write(json.dumps(value).encode()+b'\n')
+            self.wfile.write(json.dumps(value).encode() + b'\n')
 
         try:
             if kind != 'x32':
