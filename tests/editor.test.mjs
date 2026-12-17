@@ -6,17 +6,22 @@ import { before, after, test } from 'node:test'
 import { chromium } from 'playwright'
 
 const server = createServer(async ({ url }, response) => {
-  const path = url === '/' ? 'index.html' : url.slice(1)
-  if (!['index.html', 'dist/editor.js', 'dist/model.js'].includes(path)) {
+  const path = url === '/' || url === '/inputs.html' ? 'index.html' : url.slice(1)
+  if (
+    !['index.html', 'app.css', 'dist/app.js', 'dist/editor.js', 'dist/inputs.js', 'dist/model.js', 'dist/store.js'].includes(
+      path,
+    )
+  ) {
     return response.writeHead(404).end()
   }
   try {
     const bytes = await readFile(new URL('../' + path, import.meta.url))
-    response
-      .writeHead(200, {
-        'Content-Type': path.endsWith('.js') ? 'text/javascript' : 'text/html; charset=utf-8',
-      })
-      .end(bytes)
+    const mime = path.endsWith('.js')
+      ? 'text/javascript; charset=utf-8'
+      : path.endsWith('.css')
+        ? 'text/css; charset=utf-8'
+        : 'text/html; charset=utf-8'
+    response.writeHead(200, { 'Content-Type': mime }).end(bytes)
   } catch {
     response.writeHead(500).end()
   }
@@ -57,7 +62,8 @@ async function create(page, width, depth) {
 
 async function save(page) {
   const download = page.waitForEvent('download')
-  await page.click('#save')
+  await page.click('#room-more summary')
+  await page.click('#room-export')
   return JSON.parse(await readFile(await (await download).path(), 'utf8'))
 }
 
@@ -164,13 +170,13 @@ test('SPEC-001-AC15 오목한 공간 외곽과 여섯 종류를 파일로 왕복
     [0, 14],
   ]
   await load(page, room)
-  await page.getByText(room.name, { exact: true }).waitFor()
+  await page.locator('#title').filter({ hasText: room.name }).waitFor()
   const file = await save(page)
   assert.deepEqual(file, room)
   await create(page, 12, 8)
   page.once('dialog', (d) => d.accept())
   await load(page, file)
-  await page.getByText(room.name, { exact: true }).waitFor()
+  await page.locator('#title').filter({ hasText: room.name }).waitFor()
   assert.deepEqual(await save(page), room)
 })
 
@@ -226,7 +232,7 @@ test('SPEC-001-AC11 SPEC-001-AC18 SPEC-001-AC28 마우스와 터치로 맞춘 �
   const results = []
   for (const tablet of [false, true]) {
     const page = await editor(t, tablet)
-    for (const selector of ['#save', '#load', '#create', '#outline', '#snap', '#list']) {
+    for (const selector of ['#room-save', '#room-select', '#create', '#outline', '#snap', '#list']) {
       assert.ok(await page.isVisible(selector))
     }
     assert.equal(await page.locator('nav button').count(), 6)

@@ -9,12 +9,43 @@ async function setup(t) {
   const page = await browser.newPage({ viewport: { width: 768, height: 1024 }, hasTouch: true })
   page.setDefaultTimeout(4500)
   const calls = []
-  await page.route('http://localhost/**', (route) => {
-    const path = new URL(route.request().url()).pathname
-    if (!path.startsWith('/api/'))
-      return route.fulfill({ path: fileURLToPath(new URL('..' + path, import.meta.url)) })
+  let store = { rooms: {}, profiles: {}, state: { lastRoomId: null, lastProfileId: null } }
+  let failNextSave = false
+  await page.route('http://localhost/**', async (route) => {
+    const req = route.request()
+    const path = new URL(req.url()).pathname
+    if (!path.startsWith('/api/')) {
+      const target = path === '/' || path === '/inputs.html' ? '/index.html' : path
+      return route.fulfill({ path: fileURLToPath(new URL('..' + target, import.meta.url)) })
+    }
     calls.push(path)
-    if (route.request().headers().authorization !== 'Bearer test') return route.fulfill({ status: 401 })
+    if (req.headers().authorization !== 'Bearer test') return route.fulfill({ status: 401 })
+    if (path === '/api/store') return route.fulfill({ json: store })
+    if (path.startsWith('/api/store/profiles/') && req.method() === 'PUT') {
+      if (failNextSave) {
+        failNextSave = false
+        return route.fulfill({ status: 500, json: { error: '저장 공간 오류' } })
+      }
+      const id = path.slice('/api/store/profiles/'.length)
+      const body = req.postDataJSON()
+      store.profiles[id] = {
+        id,
+        name: body.name,
+        roomId: body.roomId ?? null,
+        settings: {
+          x32: { ip: body.settings.x32.ip },
+          usb: { ...body.settings.usb },
+          mic: { device: body.settings.mic.device },
+          channels: body.settings.channels,
+        },
+      }
+      store.state.lastProfileId = id
+      return route.fulfill({ json: store })
+    }
+    if (path === '/api/store/state' && req.method() === 'PUT') {
+      Object.assign(store.state, req.postDataJSON())
+      return route.fulfill({ json: store })
+    }
     const response = { devices: { USB: 2, UMIK: 1 }, usb: '장치 점유', mic: '수신 중', x32: '연결됨' }[
       path.slice(5)
     ]
@@ -26,10 +57,11 @@ async function setup(t) {
   assert.deepEqual(calls, [])
   await page.fill('#token', 'test')
   await page.click('#refresh')
+  await page.getByText(/인증 완료 · 입력 장치 2개/).waitFor()
   await page.selectOption('#usb', 'USB')
   await page.selectOption('#mic', 'UMIK')
   await page.fill('#x32', '192.168.0.2')
-  return { page, calls }
+  return { page, calls, getStore: () => store, setFailNextSave: (v) => (failNextSave = v) }
 }
 
 test('SPEC-002-AC1 SPEC-002-AC2 SPEC-002-AC5 SPEC-002-AC8 SPEC-002-AC9 SPEC-002-AC10 SPEC-002-AC25 SPEC-002-AC28 SPEC-002-AC30 SPEC-002-AC31 SPEC-002-AC32 SPEC-002-AC33 SPEC-002-AC35 SPEC-002-AC38 SPEC-002-AC39 연결 확인', async (t) => {
@@ -39,7 +71,7 @@ test('SPEC-002-AC1 SPEC-002-AC2 SPEC-002-AC5 SPEC-002-AC8 SPEC-002-AC9 SPEC-002-
     assert.ok(await p.isDisabled('#check-x32'))
   }
   await p.fill('#x32', '0.1.2.255')
-  assert.deepEqual(calls, ['/api/devices'])
+  assert.deepEqual(calls.filter((c) => !c.startsWith('/api/store')), ['/api/devices'])
   await p.click('#check')
   await p.getByText('-6 dBFS', { exact: true }).waitFor()
   await p
@@ -96,8 +128,9 @@ test('SPEC-002-AC11 SPEC-002-AC12 SPEC-002-AC13 SPEC-002-AC14 SPEC-002-AC15 SPEC
   assert.equal(await rows.count(), 30)
 })
 
-test('SPEC-002-AC16 SPEC-002-AC17 SPEC-002-AC18 SPEC-002-AC19 SPEC-002-AC20 SPEC-002-AC21 SPEC-002-AC36 SPEC-002-AC37 SPEC-002-AC40 SPEC-002-AC41 저장과 복원', async (t) => {
-  const { page: p, calls } = await setup(t)
+test('SPEC-002-AC16 SPEC-002-AC17 SPEC-002-AC18 SPEC-002-AC19 SPEC-002-AC20 SPEC-002-AC21 SPEC-002-AC36 SPEC-002-AC37 SPEC-003-AC42 저장과 복원 및 기존 브라우저 데이터 보존', async (t) => {
+  const { page: p, calls, getStore, setFailNextSave } = await setup(t)
+  await p.evaluate(() => localStorage.setItem('device-inputs-v1', '{"legacy":true}'))
   await p.click('#load')
   assert.match(await p.innerText('#note'), /실패/)
   const role = p.getByLabel('CH 01 역할')
@@ -105,13 +138,18 @@ test('SPEC-002-AC16 SPEC-002-AC17 SPEC-002-AC18 SPEC-002-AC19 SPEC-002-AC20 SPEC
   const custom = p.getByLabel('CH 01 직접 입력 역할명')
   await custom.fill(' 비올라 ')
   await p.click('#save')
-  const saved = () => p.evaluate(() => localStorage.getItem('device-inputs-v1'))
-  const original = await saved()
-  assert.deepEqual(Object.keys(JSON.parse(original)).sort(), ['channels', 'mic', 'usb', 'x32'])
+  await p.locator('#note').filter({ hasText: '저장 완료' }).waitFor()
+  const savedProfile = () => {
+    const id = getStore().state.lastProfileId
+    return structuredClone(getStore().profiles[id])
+  }
+  const original = savedProfile()
+  assert.deepEqual(Object.keys(original.settings).sort(), ['channels', 'mic', 'usb', 'x32'])
   await role.selectOption('드럼')
   await p.fill('#x32', '')
   await p.click('#save')
-  assert.equal(await saved(), original)
+  assert.deepEqual(savedProfile(), original)
+  p.once('dialog', (d) => d.accept())
   await p.click('#load')
   await p
     .locator('#status-mic')
@@ -119,32 +157,27 @@ test('SPEC-002-AC16 SPEC-002-AC17 SPEC-002-AC18 SPEC-002-AC19 SPEC-002-AC20 SPEC
     .waitFor()
   assert.equal(await custom.inputValue(), '비올라')
   assert.equal(calls.filter((x) => x === '/api/x32').length, 1)
-  await p.evaluate(() => {
-    window.originalSet = Storage.prototype.setItem
-    Storage.prototype.setItem = () => {
-      throw Error()
-    }
-  })
+  setFailNextSave(true)
   await role.selectOption('베이스')
   await p.click('#save')
-  assert.match(await p.innerText('#note'), /실패/)
-  assert.equal(await saved(), original)
-  await p.evaluate(() => {
-    Storage.prototype.setItem = window.originalSet
-    localStorage.setItem('device-inputs-v1', '{}')
-  })
-  await p.click('#load')
+  await p.locator('#note').filter({ hasText: /실패/ }).waitFor()
+  assert.deepEqual(savedProfile(), original)
+  const badId = getStore().state.lastProfileId
+  getStore().profiles[badId].settings = {}
+  await p.click('#refresh')
+  await p.locator('#note').filter({ hasText: /불러오기 실패/ }).waitFor()
   assert.equal(await role.inputValue(), '베이스')
+  assert.equal(await p.evaluate(() => localStorage.getItem('device-inputs-v1')), '{"legacy":true}')
 })
 
 test('SPEC-002-AC24 SPEC-002-AC27 SPEC-002-AC40 SPEC-002-AC45 인증과 장치 제거 및 태블릿 화면', async (t) => {
   const { page: p } = await setup(t)
   await p.click('#save')
+  await p.locator('#note').filter({ hasText: '저장 완료' }).waitFor()
   await p.route('**/api/devices', (route) => route.fulfill({ body: '{"USB":2}\n' }))
   await p.click('#refresh')
   await p.getByText(/인증 완료 · 입력 장치 1개/).waitFor()
-  await p.click('#load')
-  assert.match(await p.innerText('#status-mic'), /장치 없음/)
+  await p.locator('#status-mic').filter({ hasText: /장치 없음/ }).waitFor()
   assert.equal(await p.inputValue('#mic'), 'UMIK')
   await p.fill('#token', 'expired')
   await p.click('#check-x32')
@@ -173,7 +206,7 @@ test('SPEC-002-AC27 한글 인증 코드는 전송 전에 인증 필요로 안�
   await p.click('#check-x32')
   assert.match(await p.innerText('#auth'), /인증 필요/)
   assert.match(await p.innerText('#status-x32'), /인증 필요/)
-  assert.deepEqual(calls, ['/api/devices'])
+  assert.deepEqual(calls.filter((c) => !c.startsWith('/api/store')), ['/api/devices'])
 })
 
 test('SPEC-002-AC7 SPEC-002-AC24 헤더 응답 후 늦게 전달된 무수신 결과를 표시한다', async (t) => {
