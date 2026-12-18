@@ -971,11 +971,13 @@ nav[aria-label='배치 추가'] button::before {
   border-radius: var(--radius);
   padding: 18px;
   box-shadow: var(--shadow);
+  min-width: 0;
 }
 
 .summary-card h3 {
   margin: 6px 0 8px;
   font-size: 19px;
+  overflow-wrap: anywhere;
 }
 
 .summary-card p {

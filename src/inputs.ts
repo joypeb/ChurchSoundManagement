@@ -74,6 +74,8 @@ export function initInputs(ctx: InputsContext): InputsApi {
   const profileSaveAsForm = document.getElementById('profile-save-as-form') as HTMLFormElement
   const profileSaveAsName = el('profile-save-as-name')
   const profileSaveAsError = document.getElementById('profile-save-as-error')!
+  const profileSaveAsSubmit = profileSaveAsForm.querySelector<HTMLButtonElement>('button[type="submit"]')!
+  let savingProfileAs = false
 
   let currentProfileId: string | null = null
   let profilesMap: Record<string, ProfileEntry> = {}
@@ -351,7 +353,7 @@ export function initInputs(ctx: InputsContext): InputsApi {
     })
   }
 
-  function validateProfileEntry(entry: ProfileEntry, saving: boolean) {
+  function validateProfileEntry(entry: ProfileEntry) {
     if (!entry || typeof entry !== 'object') throw Error('예배 프로필 형식이 올바르지 않습니다.')
     if (typeof entry.name !== 'string') throw Error('예배 프로필 이름을 입력하세요.')
     const trimmed = entry.name.trim()
@@ -359,9 +361,8 @@ export function initInputs(ctx: InputsContext): InputsApi {
     if (entry.roomId !== null && (typeof entry.roomId !== 'string' || !validId(entry.roomId))) {
       throw Error('연결 공간 식별자가 올바르지 않습니다.')
     }
-    validateSettings(entry.settings, saving)
-    if (saving) validateSoundGoal(entry.soundGoal)
-    else normalizeSoundGoalForLoad(entry.soundGoal)
+    validateSettings(entry.settings, false)
+    normalizeSoundGoalForLoad(entry.soundGoal)
   }
 
   function syncRoomOptions(selectedRoomId: string | null) {
@@ -545,14 +546,23 @@ export function initInputs(ctx: InputsContext): InputsApi {
 
   profileSaveAsForm.onsubmit = async (e) => {
     e.preventDefault()
+    if (savingProfileAs) return
     const trimmed = profileSaveAsName.value.trim()
     if (!trimmed || [...trimmed].length > 60) {
       profileSaveAsError.textContent = '예배 프로필 이름은 공백 제외 1~60자입니다.'
       return
     }
     profileSaveAsError.textContent = ''
-    await saveProfile(newId('profile'), trimmed, 'sound')
-    profileSaveAsDialog.close()
+    savingProfileAs = true
+    profileSaveAsSubmit.disabled = true
+    try {
+      const ok = await saveProfile(newId('profile'), trimmed, 'sound')
+      if (ok) profileSaveAsDialog.close()
+      else if (profileSaveAsDialog.open) profileSaveAsError.textContent = note.textContent || '저장 실패'
+    } finally {
+      savingProfileAs = false
+      profileSaveAsSubmit.disabled = false
+    }
   }
 
   document.getElementById('profile-save-as-cancel')!.onclick = () => profileSaveAsDialog.close()
@@ -597,15 +607,19 @@ export function initInputs(ctx: InputsContext): InputsApi {
   async function loadProfileById(targetId: string, persistState: boolean, promptText: string) {
     const entry = profilesMap[targetId]
     if (!entry) {
-      note.textContent = '불러오기 실패 · 저장본이 없거나 손상되었습니다.'
+      const msg = '불러오기 실패 · 저장본이 없거나 손상되었습니다.'
+      note.textContent = msg
+      ctx.sound.setStatusMessage(msg, { tone: 'err' })
       syncProfileSelect()
       return false
     }
     try {
-      validateProfileEntry(entry, false)
+      validateProfileEntry(entry)
     } catch (err) {
-      note.textContent =
+      const msg =
         '불러오기 실패 · ' + (err instanceof Error ? err.message : '저장본이 손상되었습니다.')
+      note.textContent = msg
+      ctx.sound.setStatusMessage(msg, { tone: 'err' })
       syncProfileSelect()
       return false
     }
@@ -669,17 +683,25 @@ export function initInputs(ctx: InputsContext): InputsApi {
     resetSession,
     discover: () => request('devices', {}),
     applyStore(store: StoreData, autoRestore: boolean) {
+      const wasDirty = isDirty()
       const prevRoomVal = profileRoom.value || null
       profilesMap = store.profiles
       roomsMap = store.rooms
-      // 연결 공간이 삭제된 경우 선택된 프로필의 연결 공간 표시도 함께 미지정으로 갱신한다.
+      // 연결 공간이 삭제된 경우 선택된 프로필의 연결 공간 표시와 baseline의 삭제된 roomId를 함께 미지정으로 갱신한다.
       if (currentProfileId && profilesMap[currentProfileId]) {
         const updatedRoom = profilesMap[currentProfileId].roomId
-        if (!isDirty()) {
+        if (!wasDirty) {
           syncRoomOptions(updatedRoom)
           baseline = formSnapshot()
         } else {
           syncRoomOptions(prevRoomVal && roomsMap[prevRoomVal] ? prevRoomVal : null)
+          if (prevRoomVal && !roomsMap[prevRoomVal]) {
+            const parsed = JSON.parse(baseline)
+            if (parsed.roomId === prevRoomVal) {
+              parsed.roomId = null
+              baseline = JSON.stringify(parsed)
+            }
+          }
         }
       } else {
         syncRoomOptions(prevRoomVal && roomsMap[prevRoomVal] ? prevRoomVal : null)
@@ -689,7 +711,7 @@ export function initInputs(ctx: InputsContext): InputsApi {
       const lastId = store.state.lastProfileId
       if (!lastId || !profilesMap[lastId]) {
         // 마지막 선택 예배 프로필이 없거나 무효이면 미선택·기본 소리 목표로 초기화하고 자동 연결 확인을 시작하지 않는다.
-        if (!isDirty()) {
+        if (!wasDirty) {
           resetBlankForm()
         }
         return

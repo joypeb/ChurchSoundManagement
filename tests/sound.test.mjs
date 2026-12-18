@@ -53,6 +53,7 @@ async function createApp(t, initialStore, opts = {}) {
     session: 'session' in opts ? opts.session : 'local',
     failProfileSave: false,
     storeHandler: null,
+    profilePutHandler: null,
   }
 
   await page.route('http://localhost/**', async (route) => {
@@ -71,6 +72,7 @@ async function createApp(t, initialStore, opts = {}) {
       return route.fulfill({ json: store })
     }
     if (path.startsWith('/api/store/profiles/') && req.method() === 'PUT') {
+      if (hooks.profilePutHandler) return hooks.profilePutHandler(route, store, req)
       if (hooks.failProfileSave) {
         hooks.failProfileSave = false
         return route.fulfill({ status: 500, json: { error: '프로필 저장 실패' } })
@@ -86,6 +88,15 @@ async function createApp(t, initialStore, opts = {}) {
         soundGoal: body.soundGoal,
       }
       if (body.select !== false) store.state.lastProfileId = id
+      return route.fulfill({ json: store })
+    }
+    if (path.startsWith('/api/store/rooms/') && req.method() === 'DELETE') {
+      const id = decodeURIComponent(path.slice('/api/store/rooms/'.length))
+      delete store.rooms[id]
+      for (const p of Object.values(store.profiles)) {
+        if (p.roomId === id) p.roomId = null
+      }
+      if (store.state.lastRoomId === id) store.state.lastRoomId = null
       return route.fulfill({ json: store })
     }
     if (path.startsWith('/api/store/profiles/') && req.method() === 'DELETE') {
@@ -448,4 +459,99 @@ test('SPEC-005-AC37 SPEC-005-AC38 PC(1280x800)와 태블릿(768x1024) 원하는 
     const noOverflow = await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)
     assert.ok(noOverflow, `overflow ${viewport.width}x${viewport.height}`)
   }
+})
+
+test('SPEC-005-AC26 SPEC-005-AC31 SPEC-005-AC38 SPEC-005-AC40 SPEC-005-AC46 새 저장 모달 실패·중복 방지, 연결 공간 삭제 후 미저장·초기화, 60자 영숫자 카드 줄바꿈', async (t) => {
+  const sampleRoom = {
+    name: '본당',
+    width: 18,
+    depth: 14,
+    items: [{ type: 'stage', x: 9, y: 2, w: 12, h: 3, angle: 0 }],
+  }
+  const initialStore = {
+    rooms: { 'room-a': { id: 'room-a', room: sampleRoom } },
+    profiles: {
+      'p-linked': {
+        id: 'p-linked',
+        name: 'A'.repeat(60),
+        roomId: 'room-a',
+        settings: sampleSettings(),
+        soundGoal: {
+          hall: {
+            style: '따뜻하고 부드러운 소리',
+            axes: { tone: '따뜻하게', space: '자연스럽게', balance: '보컬 중심', dynamics: '일정·안정적' },
+            symptoms: [],
+            memo: '',
+          },
+          online: defaultSoundGoal().online,
+        },
+      },
+    },
+    state: { lastRoomId: 'room-a', lastProfileId: 'p-linked' },
+  }
+  const { page, hooks, getStore, setStore } = await createApp(t, initialStore)
+  await page.click('#step-nav [data-step="sound"]')
+
+  // Low 1: 공백 없는 60자 영숫자 프로필 이름이 .summary-card 경계를 넘지 않음
+  const fitsCard = await page.evaluate(() => {
+    const h3 = document.querySelector('#step-sound [data-summary="profile"]')
+    const card = h3.closest('.summary-card')
+    return h3.scrollWidth <= card.clientWidth && card.scrollWidth <= card.clientWidth + 1
+  })
+  assert.ok(fitsCard, '60-char ASCII profile name must wrap inside summary card')
+
+  // Medium 1: 새 예배 프로필로 저장 500 실패 시 모달 유지·오류 표시 및 연타 중복 방지
+  await page.click('#sound-save-as')
+  await page.fill('#profile-save-as-name', '실패 테스트 예배')
+  hooks.failProfileSave = true
+  await page.click('#profile-save-as-form .primary')
+  await page.locator('#profile-save-as-error').filter({ hasText: /저장 실패/ }).waitFor()
+  assert.ok(await page.isVisible('#profile-save-as-dialog'))
+  assert.equal(await page.inputValue('#profile-save-as-name'), '실패 테스트 예배')
+
+  let putCount = 0
+  let releasePut
+  hooks.profilePutHandler = (route, cur, req) => {
+    putCount++
+    const id = decodeURIComponent(new URL(req.url()).pathname.slice('/api/store/profiles/'.length))
+    const body = req.postDataJSON()
+    return new Promise((resolve) => {
+      releasePut = () => {
+        cur.profiles[id] = { id, name: body.name.trim(), roomId: body.roomId ?? null, settings: body.settings, soundGoal: body.soundGoal }
+        cur.state.lastProfileId = id
+        route.fulfill({ json: cur })
+        resolve()
+      }
+    })
+  }
+  await page.click('#profile-save-as-form .primary')
+  await page.evaluate(() => document.getElementById('profile-save-as-form').requestSubmit())
+  await page.waitForTimeout(50)
+  assert.equal(putCount, 1)
+  releasePut()
+  hooks.profilePutHandler = null
+  await page.locator('#sound-note').filter({ hasText: '저장 완료' }).waitFor()
+  assert.ok(!(await page.isVisible('#profile-save-as-dialog')))
+
+  // Medium 2 (AC31): 3단계 편집 중 1단계 연결 공간 삭제 후 원래 소리 목표로 되돌리면 미저장 해제
+  await page.click('[data-path="hall"][data-style="선명하고 또렷한 소리"]')
+  assert.match(await page.innerText('#footer-status'), /프로필 미저장/)
+  await page.click('#step-nav [data-step="room"]')
+  page.once('dialog', (d) => d.accept())
+  await page.click('#room-delete')
+  await page.locator('#message').filter({ hasText: /삭제/ }).waitFor()
+  await page.click('#step-nav [data-step="sound"]')
+  await page.click('[data-path="hall"][data-style="따뜻하고 부드러운 소리"]')
+  assert.doesNotMatch(await page.innerText('#footer-status'), /프로필 미저장/)
+
+  // Medium 2 (AC46): 연결 공간과 마지막 프로필이 함께 삭제된 뒤 재인증 자동 복원 시 기본 소리 목표 초기화
+  setStore(structuredClone(initialStore))
+  await page.click('#refresh')
+  await page.locator('#step-sound [data-summary="profile"]').filter({ hasText: 'A'.repeat(60) }).waitFor()
+  assert.equal(await page.getAttribute('[data-path="hall"][data-style="따뜻하고 부드러운 소리"]', 'aria-pressed'), 'true')
+  setStore({ rooms: {}, profiles: {}, state: { lastRoomId: null, lastProfileId: 'p-linked' } })
+  await page.click('#refresh')
+  await page.locator('#step-sound [data-summary="profile"]').filter({ hasText: '미선택' }).waitFor()
+  assert.equal(await page.getAttribute('[data-path="hall"][data-style="예배 균형형"]', 'aria-pressed'), 'true')
+  assert.equal(Object.keys(getStore().profiles).length, 0)
 })
