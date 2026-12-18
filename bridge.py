@@ -740,6 +740,24 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_error(401)
         path = self.path.split('?', 1)[0]
         try:
+            rename = re.fullmatch(r'/api/store/(rooms|profiles)/([^/]+)/name', path)
+            if rename:
+                collection, entry_id = rename.groups()
+                if not ID_RE.fullmatch(entry_id):
+                    raise ValueError('식별자가 올바르지 않습니다.')
+                name = self._read_json(4096).get('name')
+                if not isinstance(name, str) or not 1 <= len(name.strip()) <= 60:
+                    raise ValueError('이름은 1~60자로 입력하세요.')
+                with STORE_LOCK:
+                    if self.server.stopping:
+                        return self.send_error(503)
+                    store = load_store()
+                    entry = store[collection].get(entry_id)
+                    if entry is None:
+                        return self._send_json(404, {'error': '저장본을 찾을 수 없습니다.'})
+                    target = entry['room'] if collection == 'rooms' else entry
+                    target['name'] = name.strip()
+                    return self._send_json(200, save_store(store))
             if path == '/api/store/state':
                 body = self._read_json(4096)
                 with STORE_LOCK:

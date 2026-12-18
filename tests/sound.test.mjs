@@ -118,7 +118,7 @@ async function createApp(t, initialStore, opts = {}) {
 
   await page.goto('http://localhost/')
   if (hooks.session) {
-    await page.locator('#auth').filter({ hasText: /인증 완료/ }).waitFor()
+    await page.locator('#cc-btn[data-auth-state="ok"]').waitFor()
   } else {
     await page.locator('#auth').filter({ hasText: /인증 필요/ }).waitFor()
   }
@@ -139,9 +139,9 @@ test('SPEC-005-AC1 SPEC-005-AC2 SPEC-005-AC3 SPEC-005-AC4 SPEC-005-AC5 SPEC-005-
   // AC1, AC2: 두 음향 경로 편집 영역과 상단 요약
   assert.equal(await page.locator('#step-sound [data-sound-path="hall"]').count(), 1)
   assert.equal(await page.locator('#step-sound [data-sound-path="online"]').count(), 1)
-  assert.match(await page.locator('#step-sound [data-summary="room"]').innerText(), /본당/)
-  assert.equal(await page.locator('#step-sound [data-summary="profile"]').innerText(), '미선택')
-  assert.match(await page.locator('#step-sound [data-summary="connection"]').innerText(), /연결 0\/3/)
+  assert.match(await page.locator('#ctx-btn [data-summary="room"]').innerText(), /본당/)
+  assert.equal(await page.locator('#ctx-btn [data-summary="profile"]').innerText(), '미선택')
+  assert.match(await page.locator('#cc-btn').innerText(), /연결 0\/3/)
 
   // AC3, AC45: 미선택 시 기본값 예배 균형형, 직접 설정은 직접 선택 차단
   assert.equal(await page.getAttribute('[data-path="hall"][data-style="예배 균형형"]', 'aria-pressed'), 'true')
@@ -191,6 +191,13 @@ test('SPEC-005-AC1 SPEC-005-AC2 SPEC-005-AC3 SPEC-005-AC4 SPEC-005-AC5 SPEC-005-
 test('SPEC-005-AC11 SPEC-005-AC17 SPEC-005-AC18 SPEC-005-AC19 SPEC-005-AC20 SPEC-005-AC21 SPEC-005-AC22 SPEC-005-AC26 SPEC-005-AC32 SPEC-005-AC33 SPEC-005-AC34 SPEC-005-AC40 SPEC-005-AC42 통합 저장·새 저장·복제·검증·연결 상태 유지', async (t) => {
   const { page, calls, hooks, getStore } = await createApp(t)
 
+  // SPEC-006-AC28 SPEC-006-AC58 두 저장 위치에서 같은 장비 체크 안내를 제공한다.
+  await page.click('#step-nav [data-step="sound"]')
+  await page.click('#ctx-btn')
+  await page.click('#ctx-profile-save')
+  assert.ok(await page.isVisible('#sound-go-devices'))
+  await page.click('#sound-go-devices')
+
   // AC21: 2단계 입력 설정이 미완성일 때 3단계 저장 거부 + 장비 체크 이동 안내
   await page.click('#step-nav [data-step="sound"]')
   await page.click('#sound-save')
@@ -216,9 +223,14 @@ test('SPEC-005-AC11 SPEC-005-AC17 SPEC-005-AC18 SPEC-005-AC19 SPEC-005-AC20 SPEC
   assert.match(await page.innerText('#sound-note'), /200자/)
   assert.ok(!(await page.isVisible('#profile-save-as-dialog')))
 
-  // 200자 이모지 허용
+  // SPEC-006-AC26 미선택 저장 및 200자 이모지 허용
   await page.fill('#sound-memo-hall', '🎵' + '가'.repeat(199))
   assert.equal(await page.innerText('#sound-memo-count-hall'), '200 / 200')
+  await page.click('#ctx-btn')
+  await page.click('#ctx-profile-save')
+  assert.ok(await page.isVisible('#profile-save-as-dialog'))
+  await page.click('#profile-save-as-cancel')
+  assert.equal(Object.keys(getStore().profiles).length, 0)
   await page.click('#sound-save')
   assert.ok(await page.isVisible('#profile-save-as-dialog'))
   for (const badName of ['   ', '가'.repeat(61)]) {
@@ -230,7 +242,7 @@ test('SPEC-005-AC11 SPEC-005-AC17 SPEC-005-AC18 SPEC-005-AC19 SPEC-005-AC20 SPEC
   await page.fill('#profile-save-as-name', '주')
   await page.click('#profile-save-as-form .primary')
   await page.locator('#sound-note').filter({ hasText: '저장 완료' }).waitFor()
-  assert.equal(await page.locator('#step-sound [data-summary="profile"]').innerText(), '주')
+  assert.equal(await page.locator('#ctx-btn [data-summary="profile"]').innerText(), '주')
   assert.doesNotMatch(await page.innerText('#footer-status'), /프로필 미저장/)
   const firstId = getStore().state.lastProfileId
   assert.equal(getStore().profiles[firstId].soundGoal.online.style, '음원·라이브 워십형')
@@ -238,7 +250,7 @@ test('SPEC-005-AC11 SPEC-005-AC17 SPEC-005-AC18 SPEC-005-AC19 SPEC-005-AC20 SPEC
 
   // AC32, AC33: 편집·저장 중 X32 설정 변경이나 자동 연결 확인 호출 없고 기존 연결 상태 유지
   assert.equal(calls.filter((c) => ['/api/x32', '/api/usb', '/api/mic'].includes(c.path)).length, 0)
-  assert.match(await page.locator('#step-sound [data-summary="connection"]').innerText(), /연결 3\/3/)
+  assert.match(await page.locator('#cc-btn').innerText(), /연결 3\/3/)
 
   // AC17: 선택된 프로필에서 수정 후 저장 시 기존 ID 유지 덮어쓰기
   await page.click('[data-path="hall"][data-style="따뜻하고 부드러운 소리"]')
@@ -259,7 +271,7 @@ test('SPEC-005-AC11 SPEC-005-AC17 SPEC-005-AC18 SPEC-005-AC19 SPEC-005-AC20 SPEC
   await page.locator('#sound-note').filter({ hasText: '저장 완료' }).waitFor()
   const secondId = getStore().state.lastProfileId
   assert.notEqual(secondId, firstId)
-  assert.equal(await page.locator('#step-sound [data-summary="profile"]').innerText(), name60)
+  assert.equal(await page.locator('#ctx-btn [data-summary="profile"]').innerText(), name60)
   assert.doesNotMatch(await page.innerText('#footer-status'), /프로필 미저장/)
   assert.equal(getStore().profiles[firstId].soundGoal.hall.style, '따뜻하고 부드러운 소리')
   assert.equal(getStore().profiles[secondId].soundGoal.hall.style, '선명하고 또렷한 소리')
@@ -281,6 +293,7 @@ test('SPEC-005-AC11 SPEC-005-AC17 SPEC-005-AC18 SPEC-005-AC19 SPEC-005-AC20 SPEC
   await page.click('#save')
   await page.locator('#note').filter({ hasText: '저장 완료' }).waitFor()
   assert.equal(getStore().profiles[secondId].soundGoal.online.style, '어쿠스틱·잔잔한 예배형')
+  await page.click('#ctx-btn')
   await page.click('#profile-duplicate')
   await page.locator('#note').filter({ hasText: '저장 완료' }).waitFor()
   const dupId = getStore().state.lastProfileId
@@ -364,9 +377,12 @@ test('SPEC-005-AC23 SPEC-005-AC27 SPEC-005-AC28 SPEC-005-AC29 SPEC-005-AC30 SPEC
     d.dismiss()
   }
   page.on('dialog', dismissHandler)
+  await page.click('#ctx-btn')
   await page.selectOption('#profile-select', 'p-other')
   await page.click('#load')
+  await page.click('#ctx-btn')
   await page.selectOption('#profile-select', '')
+  await page.click('#ctx-btn')
   await page.click('#profile-delete')
   page.off('dialog', dismissHandler)
   assert.equal(dialogs.length, 4)
@@ -376,6 +392,7 @@ test('SPEC-005-AC23 SPEC-005-AC27 SPEC-005-AC28 SPEC-005-AC29 SPEC-005-AC30 SPEC
   // AC29, AC30: 지연 자동 복원 확인 취소 시 편집 유지 및 연결 확인 미시작
   calls.length = 0
   page.once('dialog', (d) => d.dismiss())
+  await page.click('#cc-btn')
   await page.click('#refresh')
   await page.waitForTimeout(150)
   assert.equal(calls.filter((c) => ['/api/x32', '/api/usb', '/api/mic'].includes(c.path)).length, 0)
@@ -390,10 +407,12 @@ test('SPEC-005-AC23 SPEC-005-AC27 SPEC-005-AC28 SPEC-005-AC29 SPEC-005-AC30 SPEC
         resolve()
       }
     })
+  await page.click('#cc-btn')
   await page.click('#refresh')
   await page.waitForTimeout(50)
   hooks.session = null
   hooks.storeHandler = null
+  await page.click('#cc-btn')
   await page.click('#refresh')
   await page.locator('#auth').filter({ hasText: /인증 필요/ }).waitFor()
   releaseStale?.()
@@ -403,21 +422,26 @@ test('SPEC-005-AC23 SPEC-005-AC27 SPEC-005-AC28 SPEC-005-AC29 SPEC-005-AC30 SPEC
   // AC27: p-other 불러오기(비정렬 증상 정규화 AC44 포함) 후 선택 해제 및 삭제 시 기본 소리 목표 초기화
   hooks.session = 'local'
   page.once('dialog', (d) => d.accept())
+  await page.click('#cc-btn')
   await page.click('#refresh')
-  await page.locator('#auth').filter({ hasText: /인증 완료/ }).waitFor()
+  await page.locator('#cc-btn[data-auth-state="ok"]').waitFor()
   await page.click('#step-nav [data-step="devices"]')
+  await page.click('#ctx-btn')
   await page.selectOption('#profile-select', 'p-other')
   await page.click('#step-nav [data-step="sound"]')
   assert.equal(await page.getAttribute('[data-path="hall"][data-style="따뜻하고 부드러운 소리"]', 'aria-pressed'), 'true')
   await page.click('#step-nav [data-step="devices"]')
+  await page.click('#ctx-btn')
   await page.selectOption('#profile-select', '')
   await page.click('#step-nav [data-step="sound"]')
   assert.equal(await page.getAttribute('[data-path="hall"][data-style="예배 균형형"]', 'aria-pressed'), 'true')
   assert.equal(await page.inputValue('#sound-memo-hall'), '')
 
   await page.click('#step-nav [data-step="devices"]')
+  await page.click('#ctx-btn')
   await page.selectOption('#profile-select', 'p-other')
   page.once('dialog', (d) => d.accept())
+  await page.click('#ctx-btn')
   await page.click('#profile-delete')
   await page.locator('#note').filter({ hasText: /삭제/ }).waitFor()
   await page.click('#step-nav [data-step="sound"]')
@@ -428,12 +452,14 @@ test('SPEC-005-AC23 SPEC-005-AC27 SPEC-005-AC28 SPEC-005-AC29 SPEC-005-AC30 SPEC
   s.profiles = { 'p-other': legacyStore.profiles['p-other'] }
   s.state.lastProfileId = 'p-other'
   setStore(s)
+  await page.click('#cc-btn')
   await page.click('#refresh')
-  await page.locator('#step-sound [data-summary="profile"]').filter({ hasText: '다른 예배' }).waitFor()
+  await page.locator('#ctx-btn [data-summary="profile"]').filter({ hasText: '다른 예배' }).waitFor()
   assert.equal(await page.getAttribute('[data-path="hall"][data-style="따뜻하고 부드러운 소리"]', 'aria-pressed'), 'true')
   setStore({ rooms: {}, profiles: {}, state: { lastRoomId: null, lastProfileId: 'p-other' } })
+  await page.click('#cc-btn')
   await page.click('#refresh')
-  await page.locator('#step-sound [data-summary="profile"]').filter({ hasText: '미선택' }).waitFor()
+  await page.locator('#ctx-btn [data-summary="profile"]').filter({ hasText: '미선택' }).waitFor()
   assert.equal(await page.getAttribute('[data-path="hall"][data-style="예배 균형형"]', 'aria-pressed'), 'true')
 })
 
@@ -492,13 +518,13 @@ test('SPEC-005-AC26 SPEC-005-AC31 SPEC-005-AC38 SPEC-005-AC40 SPEC-005-AC46 새 
   const { page, hooks, getStore, setStore } = await createApp(t, initialStore)
   await page.click('#step-nav [data-step="sound"]')
 
-  // Low 1: 공백 없는 60자 영숫자 프로필 이름이 .summary-card 경계를 넘지 않음
+  // Low 1: 공백 없는 60자 영숫자 프로필 이름이 컨텍스트 메뉴 경계를 넘지 않음
   const fitsCard = await page.evaluate(() => {
-    const h3 = document.querySelector('#step-sound [data-summary="profile"]')
-    const card = h3.closest('.summary-card')
-    return h3.scrollWidth <= card.clientWidth && card.scrollWidth <= card.clientWidth + 1
+    const h3 = document.querySelector('#ctx-btn [data-summary="profile"]')
+    const card = h3.closest('#ctx-btn')
+    return h3.clientWidth <= card.clientWidth && card.scrollWidth <= card.clientWidth + 1
   })
-  assert.ok(fitsCard, '60-char ASCII profile name must wrap inside summary card')
+  assert.ok(fitsCard, '60-char ASCII profile name must fit inside context button')
 
   // Medium 1: 새 예배 프로필로 저장 500 실패 시 모달 유지·오류 표시 및 연타 중복 방지
   await page.click('#sound-save-as')
@@ -538,6 +564,7 @@ test('SPEC-005-AC26 SPEC-005-AC31 SPEC-005-AC38 SPEC-005-AC40 SPEC-005-AC46 새 
   assert.match(await page.innerText('#footer-status'), /프로필 미저장/)
   await page.click('#step-nav [data-step="room"]')
   page.once('dialog', (d) => d.accept())
+  await page.click('#ctx-btn')
   await page.click('#room-delete')
   await page.locator('#message').filter({ hasText: /삭제/ }).waitFor()
   await page.click('#step-nav [data-step="sound"]')
@@ -546,12 +573,14 @@ test('SPEC-005-AC26 SPEC-005-AC31 SPEC-005-AC38 SPEC-005-AC40 SPEC-005-AC46 새 
 
   // Medium 2 (AC46): 연결 공간과 마지막 프로필이 함께 삭제된 뒤 재인증 자동 복원 시 기본 소리 목표 초기화
   setStore(structuredClone(initialStore))
+  await page.click('#cc-btn')
   await page.click('#refresh')
-  await page.locator('#step-sound [data-summary="profile"]').filter({ hasText: 'A'.repeat(60) }).waitFor()
+  await page.locator('#ctx-btn [data-summary="profile"]').filter({ hasText: 'A'.repeat(60) }).waitFor()
   assert.equal(await page.getAttribute('[data-path="hall"][data-style="따뜻하고 부드러운 소리"]', 'aria-pressed'), 'true')
   setStore({ rooms: {}, profiles: {}, state: { lastRoomId: null, lastProfileId: 'p-linked' } })
+  await page.click('#cc-btn')
   await page.click('#refresh')
-  await page.locator('#step-sound [data-summary="profile"]').filter({ hasText: '미선택' }).waitFor()
+  await page.locator('#ctx-btn [data-summary="profile"]').filter({ hasText: '미선택' }).waitFor()
   assert.equal(await page.getAttribute('[data-path="hall"][data-style="예배 균형형"]', 'aria-pressed'), 'true')
   assert.equal(Object.keys(getStore().profiles).length, 0)
 })

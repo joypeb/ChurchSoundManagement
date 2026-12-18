@@ -1,0 +1,1886 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>예배 음향 관리 — Apple Design System (Dark Studio)</title>
+  <style>
+    :root {
+      /* =========================================================
+         Exact Apple DESIGN-apple.md Tokens (No Liquid Glass, No Decorative Gradients)
+         ========================================================= */
+      --primary: #0066cc;
+      --primary-focus: #0071e3;
+      --primary-on-dark: #2997ff;
+
+      --surface-black: #000000;
+      --surface-tile-3: #252527;
+      --surface-tile-1: #272729;
+      --surface-tile-2: #2a2a2c;
+
+      --ink-light: #1d1d1f;
+      --ink-muted-80: #333333;
+      --ink-muted-48: #7a7a7a;
+      --canvas-white: #ffffff;
+      --canvas-parchment: #f5f5f7;
+      --surface-pearl: #fafafc;
+      --hairline-light: #e0e0e0;
+      --divider-soft: #f0f0f0;
+
+      /* Active Theme: Dark Studio (Default) */
+      --page-bg: var(--surface-black);
+      --nav-bg: rgba(0, 0, 0, 0.84);
+      --sticky-bg: rgba(29, 29, 31, 0.86);
+      --tile-bg: var(--surface-tile-1);
+      --tile-bg-alt: var(--surface-tile-2);
+      --tile-bg-recessed: var(--surface-tile-3);
+      --well-bg: #161617;
+      --popover-bg: #1d1d1f;
+
+      --text-primary: #ffffff;
+      --text-secondary: #cccccc;
+      --text-muted: #86868b;
+      --link: var(--primary-on-dark);
+      --hairline: rgba(255, 255, 255, 0.10);
+      --hairline-strong: rgba(255, 255, 255, 0.18);
+      --grid-line: rgba(255, 255, 255, 0.06);
+
+      /* Functional signal colors — strictly for live status dots & audio meters */
+      --sig-good: #30d158;
+      --sig-good-bg: rgba(48, 209, 88, 0.14);
+      --sig-warn: #ff9f0a;
+      --sig-warn-bg: rgba(255, 159, 10, 0.14);
+      --sig-bad: #ff453a;
+      --sig-bad-bg: rgba(255, 69, 58, 0.14);
+
+      /* Blueprint semantic fills — distinct stage vs seats */
+      --stage-fill: rgba(217, 146, 54, 0.22);
+      --stage-stroke: #d99236;
+      --stage-text: #f7c97e;
+      --seats-fill: rgba(76, 141, 224, 0.18);
+      --seats-stroke: #4c8de0;
+      --seats-text: #a5cbff;
+      --crosshair: #bf5af2;
+
+      /* Apple Radius Scale (DESIGN-apple.md) */
+      --rounded-sm: 8px;
+      --rounded-md: 11px;
+      --rounded-lg: 18px;
+      --rounded-pill: 9999px;
+
+      /* Apple Typography Stack */
+      --font-display: "SF Pro Display", -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Pretendard", system-ui, sans-serif;
+      --font-text: "SF Pro Text", -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Pretendard", system-ui, sans-serif;
+      --font-mono: "SF Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+    }
+
+    /* Daytime Light Mode (DESIGN-apple.md Parchment + Pure White) */
+    body.light {
+      --page-bg: var(--canvas-parchment);
+      --nav-bg: rgba(245, 245, 247, 0.84);
+      --sticky-bg: rgba(245, 245, 247, 0.88);
+      --tile-bg: var(--canvas-white);
+      --tile-bg-alt: var(--surface-pearl);
+      --tile-bg-recessed: var(--canvas-parchment);
+      --well-bg: #eef0f3;
+      --popover-bg: var(--canvas-white);
+
+      --text-primary: var(--ink-light);
+      --text-secondary: var(--ink-muted-80);
+      --text-muted: var(--ink-muted-48);
+      --link: var(--primary);
+      --hairline: var(--hairline-light);
+      --hairline-strong: #c8c8cd;
+      --grid-line: rgba(29, 29, 31, 0.06);
+
+      --sig-good: #1f9d4c;
+      --sig-good-bg: rgba(31, 157, 76, 0.11);
+      --sig-warn: #c77700;
+      --sig-warn-bg: rgba(199, 119, 0, 0.11);
+      --sig-bad: #d72c22;
+      --sig-bad-bg: rgba(215, 44, 34, 0.10);
+
+      --stage-fill: rgba(217, 138, 38, 0.20);
+      --stage-stroke: #b56d17;
+      --stage-text: #7a4608;
+      --seats-fill: rgba(0, 102, 204, 0.12);
+      --seats-stroke: #2c6cb8;
+      --seats-text: #1c4c85;
+      --crosshair: #af52de;
+    }
+
+    *, *::before, *::after { box-sizing: border-box; }
+
+    html, body {
+      margin: 0;
+      min-height: 100vh;
+      background: var(--page-bg);
+      color: var(--text-primary);
+      font-family: var(--font-text);
+      font-size: 14px;
+      font-weight: 400;
+      line-height: 1.47;
+      letter-spacing: -0.224px;
+      -webkit-font-smoothing: antialiased;
+      -moz-osx-font-smoothing: grayscale;
+    }
+
+    body {
+      padding-bottom: 84px;
+      transition: background-color 0.2s ease, color 0.2s ease;
+    }
+
+    .num { font-variant-numeric: tabular-nums; }
+
+    :focus-visible {
+      outline: 2px solid var(--primary-focus);
+      outline-offset: 2px;
+    }
+
+    /* Apple system-wide active micro-interaction (DESIGN-apple.md) */
+    button {
+      font-family: inherit;
+      transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease, transform 0.12s ease;
+    }
+    button:active:not(:disabled) { transform: scale(0.95); }
+
+    /* ============================================================
+       ZONE A: Slim Persistent Top Bar (sub-nav-frosted grammar)
+       ============================================================ */
+    .topbar {
+      position: sticky;
+      top: 0;
+      z-index: 50;
+      width: 100%;
+      min-height: 56px;
+      padding: 8px 24px;
+      background: var(--nav-bg);
+      backdrop-filter: saturate(180%) blur(20px);
+      -webkit-backdrop-filter: saturate(180%) blur(20px);
+      border-bottom: 1px solid var(--hairline);
+      display: grid;
+      grid-template-columns: 1fr auto 1fr;
+      align-items: center;
+      gap: 16px;
+    }
+
+    .tb-left { display: flex; align-items: center; gap: 12px; min-width: 0; }
+    .tb-right { display: flex; align-items: center; justify-content: flex-end; gap: 10px; }
+
+    .brand-mark {
+      width: 32px; height: 32px;
+      border-radius: var(--rounded-sm);
+      background: var(--tile-bg);
+      border: 1px solid var(--hairline);
+      color: var(--text-primary);
+      display: grid; place-items: center; flex-shrink: 0;
+    }
+
+    /* Compact Utility Button (button-dark-utility / button-pearl-capsule grammar) */
+    .util-btn {
+      appearance: none;
+      border: 1px solid var(--hairline);
+      background: var(--tile-bg);
+      color: var(--text-primary);
+      border-radius: var(--rounded-sm);
+      padding: 7px 13px;
+      min-height: 36px;
+      font-size: 14px;
+      font-weight: 400;
+      line-height: 1.29;
+      letter-spacing: -0.224px;
+      display: inline-flex; align-items: center; gap: 8px;
+      cursor: pointer; white-space: nowrap;
+    }
+    .util-btn:hover:not(:disabled) { background: var(--tile-bg-alt); border-color: var(--hairline-strong); }
+    .util-btn:disabled { opacity: 0.4; cursor: not-allowed; }
+    .util-btn strong { font-weight: 600; }
+    .util-btn .sep { color: var(--text-muted); }
+    .util-btn .sub { color: var(--text-secondary); }
+    .util-btn .caret { color: var(--text-muted); font-size: 11px; }
+
+    /* Center 4-Step Segmented Control */
+    .stepper {
+      display: inline-flex;
+      align-items: center;
+      gap: 2px;
+      padding: 3px;
+      border-radius: var(--rounded-pill);
+      background: var(--tile-bg-recessed);
+      border: 1px solid var(--hairline);
+    }
+    .step-tab {
+      appearance: none;
+      border: 0;
+      background: transparent;
+      color: var(--text-muted);
+      padding: 7px 15px;
+      border-radius: var(--rounded-pill);
+      font-size: 13px;
+      font-weight: 400;
+      letter-spacing: -0.18px;
+      display: inline-flex; align-items: center; gap: 7px;
+      cursor: pointer; white-space: nowrap;
+    }
+    .step-tab:hover { color: var(--text-primary); }
+    .step-tab.active {
+      background: var(--primary);
+      color: #ffffff;
+      font-weight: 600;
+    }
+    .step-num {
+      width: 18px; height: 18px; border-radius: var(--rounded-pill);
+      background: rgba(255, 255, 255, 0.10);
+      display: grid; place-items: center;
+      font-size: 11px; font-weight: 600;
+    }
+    body.light .step-tab:not(.active) .step-num { background: rgba(29, 29, 31, 0.08); }
+    .step-tab.active .step-num { background: rgba(255, 255, 255, 0.22); color: #ffffff; }
+
+    .dot {
+      width: 8px; height: 8px; border-radius: var(--rounded-pill); flex-shrink: 0;
+      background: var(--sig-good);
+    }
+    .dot.warn { background: var(--sig-warn); }
+
+    /* Apple Primary Blue Pill CTA & Secondary Ghost Pill (DESIGN-apple.md) */
+    .btn-primary-pill {
+      border: 0;
+      background: var(--primary);
+      color: #ffffff;
+      border-radius: var(--rounded-pill);
+      padding: 9px 20px;
+      min-height: 40px;
+      font-size: 14px;
+      font-weight: 400;
+      letter-spacing: -0.224px;
+      cursor: pointer;
+      display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+      white-space: nowrap;
+    }
+    .btn-primary-pill:hover:not(:disabled) { background: var(--primary-focus); }
+    .btn-primary-pill:disabled { opacity: 0.36; cursor: not-allowed; }
+
+    .btn-secondary-pill {
+      border: 1px solid var(--link);
+      background: transparent;
+      color: var(--link);
+      border-radius: var(--rounded-pill);
+      padding: 9px 18px;
+      min-height: 40px;
+      font-size: 14px;
+      font-weight: 400;
+      letter-spacing: -0.224px;
+      cursor: pointer;
+      display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+      white-space: nowrap;
+    }
+    .btn-secondary-pill:hover:not(:disabled) { background: rgba(0, 102, 204, 0.10); }
+    .btn-secondary-pill:disabled { opacity: 0.36; cursor: not-allowed; }
+
+    .btn-neutral-pill {
+      border: 1px solid var(--hairline-strong);
+      background: var(--tile-bg);
+      color: var(--text-primary);
+      border-radius: var(--rounded-pill);
+      padding: 9px 18px;
+      min-height: 40px;
+      font-size: 14px;
+      font-weight: 400;
+      letter-spacing: -0.224px;
+      cursor: pointer;
+      display: inline-flex; align-items: center; justify-content: center; gap: 7px;
+      white-space: nowrap;
+    }
+    .btn-neutral-pill:hover:not(:disabled) { background: var(--tile-bg-alt); }
+    .btn-neutral-pill:disabled { opacity: 0.36; cursor: not-allowed; }
+
+    .text-link {
+      border: 0; background: transparent; padding: 4px 2px;
+      color: var(--link); font-size: 14px; font-weight: 400;
+      cursor: pointer; letter-spacing: -0.224px;
+    }
+    .text-link:hover { text-decoration: underline; }
+
+    /* Popovers (Clean Tonal Surface, No Shadow Clutter) */
+    .pop-wrap { position: relative; }
+    .popover {
+      position: absolute;
+      top: calc(100% + 10px);
+      width: 344px;
+      padding: 18px;
+      border-radius: var(--rounded-lg);
+      background: var(--popover-bg);
+      border: 1px solid var(--hairline-strong);
+      z-index: 80;
+      display: none;
+    }
+    .popover.open { display: block; }
+    .popover.left { left: 0; }
+    .popover.right { right: 0; }
+
+    .pop-label {
+      font-size: 12px; font-weight: 600; letter-spacing: -0.12px;
+      color: var(--text-muted); margin: 0 0 8px;
+    }
+    .pop-divider { height: 1px; background: var(--hairline); margin: 14px 0; }
+
+    /* Control Center Grid inside Popover (Flat Tonal Tiles — #272729 / #2a2a2c) */
+    .cc-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    .cc-tile {
+      border: 1px solid var(--hairline);
+      background: var(--tile-bg);
+      border-radius: var(--rounded-md);
+      padding: 13px;
+      color: var(--text-primary);
+      text-align: left;
+      cursor: pointer;
+      display: flex; flex-direction: column; gap: 6px;
+    }
+    .cc-tile:hover { background: var(--tile-bg-alt); border-color: var(--hairline-strong); }
+    .cc-tile.wide { grid-column: 1 / -1; flex-direction: row; align-items: center; gap: 12px; cursor: default; }
+    .cc-tile.wide:hover { background: var(--tile-bg); border-color: var(--hairline); }
+    .cc-tile.blue-outline { border-color: var(--primary-focus); }
+    .cc-tile.danger:hover { border-color: var(--sig-bad); color: var(--sig-bad); }
+
+    .cc-ico {
+      width: 32px; height: 32px; border-radius: var(--rounded-pill);
+      background: var(--tile-bg-recessed);
+      border: 1px solid var(--hairline);
+      color: var(--text-primary);
+      display: grid; place-items: center; font-size: 14px; flex-shrink: 0;
+    }
+    .cc-ico.blue { background: var(--primary); border-color: transparent; color: #ffffff; }
+    .cc-ico.good { background: var(--sig-good-bg); border-color: transparent; color: var(--sig-good); }
+    .cc-ico.bad { background: var(--sig-bad-bg); border-color: transparent; color: var(--sig-bad); }
+    .cc-title { font-size: 14px; font-weight: 600; letter-spacing: -0.224px; }
+    .cc-sub { font-size: 12px; color: var(--text-muted); font-weight: 400; }
+
+    .apple-select, .apple-input {
+      width: 100%;
+      background: var(--tile-bg-recessed);
+      border: 1px solid var(--hairline);
+      color: var(--text-primary);
+      border-radius: var(--rounded-sm);
+      padding: 9px 12px;
+      font-size: 14px;
+      font-weight: 400;
+      outline: none;
+    }
+    .apple-select:focus, .apple-input:focus { border-color: var(--primary-focus); }
+    .apple-select option { background: #1d1d1f; color: #ffffff; }
+    body.light .apple-select option { background: #ffffff; color: #1d1d1f; }
+
+    .mini-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 8px; }
+    .btn-compact {
+      border: 1px solid var(--hairline);
+      background: var(--tile-bg-recessed);
+      color: var(--text-primary);
+      border-radius: var(--rounded-sm);
+      padding: 8px 11px;
+      font-size: 13px;
+      font-weight: 400;
+      letter-spacing: -0.2px;
+      cursor: pointer;
+    }
+    .btn-compact:hover { background: var(--tile-bg-alt); border-color: var(--hairline-strong); }
+    .btn-compact.accent { color: var(--link); font-weight: 600; }
+    .btn-compact.danger { color: var(--sig-bad); }
+
+    /* ============================================================
+       ZONE B: Full-Width 12-Col Apple Utility Bento Grid (20px gutter)
+       ============================================================ */
+    .workspace {
+      width: 100%;
+      padding: 20px 24px 24px;
+    }
+    .bento {
+      width: 100%;
+    }
+    .view {
+      display: none;
+      width: 100%;
+      grid-template-columns: repeat(12, minmax(0, 1fr));
+      gap: 20px;
+      align-items: stretch;
+    }
+    .view.active { display: grid; }
+    /* Step 4 Main Dashboard: lock Row 1 (4+4+4) and Row 2 (8+4) to identical Bento row height */
+    .view[data-view="main"] {
+      grid-template-rows: repeat(2, minmax(276px, 1fr));
+    }
+
+    /* Apple Store Utility Card grammar: 18px radius, 24px padding, tonal surface, NO shadow */
+    .tile {
+      background: var(--tile-bg);
+      border: 1px solid var(--hairline);
+      border-radius: var(--rounded-lg);
+      padding: 24px;
+      min-width: 0;
+      height: 100%;
+      display: flex;
+      flex-direction: column;
+    }
+    .tile-grow { flex: 1; }
+    .span-12 { grid-column: span 12; }
+    .span-9  { grid-column: span 9; }
+    .span-8  { grid-column: span 8; }
+    .span-6  { grid-column: span 6; }
+    .span-4  { grid-column: span 4; }
+    .span-3  { grid-column: span 3; }
+
+    .tile-head {
+      display: flex; align-items: flex-start; justify-content: space-between;
+      gap: 12px; margin-bottom: 18px;
+    }
+    .eyebrow {
+      font-size: 12px;
+      font-weight: 600;
+      line-height: 1.2;
+      letter-spacing: -0.12px;
+      color: var(--link);
+    }
+    .tile-title {
+      font-family: var(--font-display);
+      font-size: 21px;
+      font-weight: 600;
+      line-height: 1.19;
+      letter-spacing: -0.28px;
+      margin: 4px 0 0;
+    }
+    .tile-sub {
+      color: var(--text-muted);
+      font-size: 14px;
+      font-weight: 400;
+      letter-spacing: -0.224px;
+    }
+
+    .status-pill {
+      display: inline-flex; align-items: center; gap: 6px;
+      padding: 5px 11px; border-radius: var(--rounded-pill);
+      font-size: 12px; font-weight: 600; line-height: 1;
+      background: var(--tile-bg-recessed);
+      border: 1px solid var(--hairline);
+      color: var(--text-secondary);
+      white-space: nowrap;
+    }
+    .status-pill.good { background: var(--sig-good-bg); border-color: transparent; color: var(--sig-good); }
+    .status-pill.warn { background: var(--sig-warn-bg); border-color: transparent; color: var(--sig-warn); }
+
+    /* Step 1: Room Blueprint */
+    .canvas-tile { padding: 20px; }
+    .blueprint {
+      width: 100%;
+      flex: 1;
+      min-height: clamp(440px, 60vh, 660px);
+      border-radius: var(--rounded-md);
+      background: var(--well-bg);
+      border: 1px solid var(--hairline);
+      position: relative;
+      overflow: hidden;
+    }
+    .blueprint svg { width: 100%; height: 100%; display: block; touch-action: none; user-select: none; }
+    .bp-item { cursor: pointer; }
+    .bp-item:hover { opacity: 0.92; }
+    .sel-outline {
+      fill: none;
+      stroke: var(--primary-focus);
+      stroke-width: 2;
+      vector-effect: non-scaling-stroke;
+    }
+    .sel-handle-sq {
+      fill: #ffffff;
+      stroke: #1d1d1f;
+      stroke-width: 1.4;
+    }
+    .rot-handle { cursor: grab; }
+    .rot-handle.dragging { cursor: grabbing; }
+    .rot-arrow {
+      fill: rgba(56, 182, 255, 0.42);
+      stroke: #2997ff;
+      stroke-width: 1.6;
+      stroke-linejoin: round;
+      transition: fill 0.14s ease, transform 0.14s ease;
+    }
+    body.light .rot-arrow {
+      fill: rgba(56, 182, 255, 0.45);
+      stroke: #0071e3;
+    }
+    .rot-handle:hover .rot-arrow,
+    .rot-handle.dragging .rot-arrow {
+      fill: rgba(41, 151, 255, 0.68);
+    }
+    .rot-badge-bg {
+      fill: var(--popover-bg);
+      stroke: var(--primary-focus);
+      stroke-width: 1.2;
+    }
+    .rot-badge-txt {
+      fill: var(--text-primary);
+      font-size: 11px;
+      font-weight: 600;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .canvas-dock {
+      position: absolute;
+      left: 50%; bottom: 16px; transform: translateX(-50%);
+      display: inline-flex; align-items: center; gap: 6px;
+      padding: 6px 8px;
+      border-radius: var(--rounded-pill);
+      background: var(--popover-bg);
+      border: 1px solid var(--hairline-strong);
+      max-width: calc(100% - 28px);
+      overflow-x: auto;
+    }
+    .tool-chip {
+      border: 0;
+      background: transparent;
+      color: var(--text-secondary);
+      padding: 7px 12px; border-radius: var(--rounded-pill);
+      font-size: 13px; font-weight: 400;
+      display: inline-flex; align-items: center; gap: 6px;
+      cursor: pointer; white-space: nowrap;
+    }
+    .tool-chip:hover { background: var(--tile-bg-alt); color: var(--text-primary); }
+    .swatch { width: 8px; height: 8px; border-radius: 3px; flex-shrink: 0; }
+
+    .stack-col {
+      display: flex;
+      flex-direction: column;
+      gap: 20px;
+      height: 100%;
+    }
+    .stack-col > .tile { height: auto; }
+    .stack-col > .tile:last-child { flex: 1; }
+    .field-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 14px; }
+    .field-box {
+      background: var(--tile-bg-recessed);
+      border: 1px solid var(--hairline);
+      border-radius: var(--rounded-md);
+      padding: 10px 12px;
+    }
+    .field-box label { display: block; font-size: 12px; color: var(--text-muted); font-weight: 400; }
+    .field-box input {
+      width: 100%; border: 0; background: transparent; color: var(--text-primary);
+      font-size: 16px; font-weight: 600; outline: none; margin-top: 3px;
+      letter-spacing: -0.25px;
+    }
+
+    /* Apple iOS Switch */
+    .toggle-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+    .switch {
+      width: 48px; height: 28px; border-radius: var(--rounded-pill);
+      background: var(--tile-bg-recessed);
+      border: 1px solid var(--hairline-strong);
+      position: relative; cursor: pointer; flex-shrink: 0;
+      transition: background-color 0.2s ease, border-color 0.2s ease;
+    }
+    .switch::after {
+      content: ""; position: absolute; top: 3px; left: 3px;
+      width: 20px; height: 20px; border-radius: var(--rounded-pill);
+      background: #ffffff;
+      transition: transform 0.2s ease;
+    }
+    .switch.on { background: var(--sig-good); border-color: transparent; }
+    .switch.on::after { transform: translateX(20px); }
+
+    /* ============================================================
+       STEP 2: Devices + 32-Channel Wide 2-Column Mixer (Strict Alignment)
+       ============================================================ */
+    .meter-track {
+      height: 7px;
+      border-radius: var(--rounded-pill);
+      background: var(--well-bg);
+      overflow: hidden;
+    }
+    .meter-fill {
+      height: 100%;
+      border-radius: var(--rounded-pill);
+      background: var(--sig-good);
+      transition: width 0.18s linear;
+    }
+    .meter-fill.warn { background: var(--sig-warn); }
+    .meter-fill.peak { background: var(--sig-bad); }
+
+    .banks-wrap {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 24px;
+    }
+    .bank-col { min-width: 0; }
+    .bank-title {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 0 12px 8px;
+      font-size: 12px; font-weight: 600; color: var(--text-muted);
+      letter-spacing: -0.12px;
+    }
+
+    /* Fixed-track grid: Role text length NEVER shifts dBFS gain or meter bar */
+    .ch-row {
+      display: grid;
+      grid-template-columns: 48px minmax(96px, 1fr) minmax(96px, 1.1fr) 66px 128px;
+      align-items: center;
+      gap: 10px;
+      padding: 7px 12px;
+      border-radius: var(--rounded-md);
+      background: var(--tile-bg-recessed);
+      border: 1px solid var(--hairline);
+      margin-bottom: 6px;
+    }
+    .ch-row.head {
+      background: transparent;
+      border-color: transparent;
+      padding: 4px 12px 6px;
+      margin-bottom: 4px;
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--text-muted);
+    }
+    .ch-row:not(.head):hover { background: var(--tile-bg-alt); }
+
+    .ch-id {
+      font-family: var(--font-mono);
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--link);
+      white-space: nowrap;
+    }
+    .ch-name-input {
+      width: 100%; min-width: 0;
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--text-primary);
+      font-size: 13.5px;
+      font-weight: 400;
+      padding: 4px 6px;
+      border-radius: 6px;
+      outline: none;
+      text-overflow: ellipsis;
+    }
+    .ch-name-input:hover { background: var(--well-bg); }
+    .ch-name-input:focus { background: var(--well-bg); border-color: var(--primary-focus); }
+
+    .ch-db {
+      width: 66px;
+      font-family: var(--font-mono);
+      font-size: 12px;
+      font-weight: 400;
+      color: var(--text-secondary);
+      text-align: right;
+      white-space: nowrap;
+    }
+    .ch-db.off { color: var(--text-muted); }
+
+    /* Fixed 128px width role selector so alignment stays 100% locked */
+    .role-select {
+      width: 128px;
+      min-width: 128px;
+      max-width: 128px;
+      appearance: none;
+      -webkit-appearance: none;
+      background-color: var(--tile-bg);
+      border: 1px solid var(--primary-focus);
+      color: var(--link);
+      border-radius: var(--rounded-pill);
+      padding: 5px 26px 5px 12px;
+      font-size: 12.5px;
+      font-weight: 600;
+      cursor: pointer;
+      outline: none;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' stroke='%232997ff' stroke-width='1.5' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+      background-repeat: no-repeat;
+      background-position: right 10px center;
+    }
+    body.light .role-select {
+      background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' stroke='%230066cc' stroke-width='1.5' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+    }
+    .role-select.unassigned {
+      background-color: var(--well-bg);
+      border-color: var(--hairline);
+      color: var(--text-muted);
+      font-weight: 400;
+      background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' stroke='%2386868b' stroke-width='1.5' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+    }
+    .role-select option { background: #1d1d1f; color: #ffffff; }
+    body.light .role-select option { background: #ffffff; color: #1d1d1f; }
+
+    /* Step 3: Sound Goal — Apple configurator-option-chip grammar */
+    .chip-group { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 20px; }
+    .opt-chip {
+      border: 1px solid var(--hairline);
+      background: var(--tile-bg-recessed);
+      color: var(--text-primary);
+      padding: 10px 16px;
+      border-radius: var(--rounded-pill);
+      font-size: 13.5px;
+      font-weight: 400;
+      letter-spacing: -0.2px;
+      cursor: pointer;
+    }
+    .opt-chip:hover { background: var(--tile-bg-alt); border-color: var(--hairline-strong); }
+    /* Exact Apple configurator-option-chip-selected: 2px solid primary-focus */
+    .opt-chip.selected {
+      background: var(--tile-bg);
+      border: 2px solid var(--primary-focus);
+      padding: 9px 15px;
+      font-weight: 600;
+    }
+    .opt-chip.warn-selected {
+      background: var(--sig-warn-bg);
+      border: 2px solid var(--sig-warn);
+      padding: 9px 15px;
+      color: var(--sig-warn);
+      font-weight: 600;
+    }
+
+    .axis-row { margin-bottom: 14px; }
+    .ax-lbl { display: block; font-size: 13px; color: var(--text-muted); margin-bottom: 6px; }
+    .seg-3 {
+      display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px;
+      padding: 4px;
+      border-radius: var(--rounded-md);
+      background: var(--well-bg);
+      border: 1px solid var(--hairline);
+    }
+    .seg-btn {
+      border: 0;
+      background: transparent;
+      color: var(--text-muted);
+      padding: 8px 8px;
+      border-radius: var(--rounded-sm);
+      font-size: 13.5px;
+      font-weight: 400;
+      cursor: pointer;
+    }
+    .seg-btn:hover { color: var(--text-primary); }
+    .seg-btn.on {
+      background: var(--tile-bg-alt);
+      color: var(--text-primary);
+      font-weight: 600;
+    }
+    body.light .seg-btn.on { background: var(--canvas-white); border: 1px solid var(--hairline); }
+
+    .memo-box {
+      width: 100%; min-height: 82px; resize: vertical;
+      background: var(--tile-bg-recessed);
+      border: 1px solid var(--hairline);
+      border-radius: var(--rounded-md);
+      padding: 12px 14px;
+      color: var(--text-primary);
+      font: inherit; outline: none;
+    }
+    .memo-box:focus { border-color: var(--primary-focus); }
+
+    /* Step 4: Main Spectrum Monitor (flat tonal bars, Action Blue accent) */
+    .spec-bars {
+      display: grid;
+      grid-template-columns: repeat(28, 1fr);
+      align-items: end;
+      gap: 6px;
+      flex: 1;
+      min-height: 124px;
+      padding: 16px;
+      border-radius: var(--rounded-md);
+      background: var(--well-bg);
+      border: 1px solid var(--hairline);
+      margin-top: 16px;
+    }
+    .spec-bar {
+      border-radius: 4px 4px 0 0;
+      background: var(--primary);
+      transition: height 0.28s ease;
+    }
+
+    /* ============================================================
+       ZONE C: Apple floating-sticky-bar (DESIGN-apple.md exact height 64px)
+       ============================================================ */
+    .bottom-bar {
+      position: fixed;
+      left: 0; right: 0; bottom: 0;
+      z-index: 45;
+      height: 64px;
+      padding: 10px 24px;
+      background: var(--sticky-bg);
+      backdrop-filter: saturate(180%) blur(20px);
+      -webkit-backdrop-filter: saturate(180%) blur(20px);
+      border-top: 1px solid var(--hairline);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+    }
+    .bottom-status {
+      font-size: 14px;
+      color: var(--text-secondary);
+      font-weight: 400;
+    }
+    .bottom-status strong { color: var(--text-primary); font-weight: 600; }
+    .bottom-actions { display: flex; align-items: center; gap: 10px; }
+
+    /* Modal Dialog */
+    dialog.apple-modal {
+      border: 1px solid var(--hairline-strong);
+      border-radius: var(--rounded-lg);
+      background: var(--popover-bg);
+      color: var(--text-primary);
+      width: min(420px, 92vw);
+      padding: 24px;
+    }
+    dialog.apple-modal::backdrop { background: rgba(0, 0, 0, 0.62); }
+    .qr-box {
+      width: 168px; height: 168px; margin: 16px auto;
+      border-radius: var(--rounded-md); background: #ffffff; padding: 14px;
+      display: grid; place-items: center;
+    }
+
+    .toast {
+      position: fixed; right: 24px; bottom: 78px; z-index: 95;
+      padding: 11px 18px;
+      border-radius: var(--rounded-pill);
+      background: var(--popover-bg);
+      border: 1px solid var(--hairline-strong);
+      color: var(--text-primary);
+      font-size: 13.5px; font-weight: 600;
+      opacity: 0; pointer-events: none; transform: translateY(6px);
+      transition: opacity 0.18s ease, transform 0.18s ease;
+    }
+    .toast.show { opacity: 1; transform: translateY(0); }
+
+    @media (max-width: 1200px) {
+      .banks-wrap { grid-template-columns: 1fr; }
+    }
+    @media (max-width: 1080px) {
+      .span-9, .span-8, .span-6, .span-4, .span-3 { grid-column: span 12; }
+      .view[data-view="main"] { grid-template-rows: auto; }
+    }
+    @media (max-width: 840px) {
+      .topbar { padding: 8px 14px; grid-template-columns: 1fr auto; }
+      .stepper { grid-column: 1 / -1; order: 3; justify-content: space-between; overflow-x: auto; }
+      .workspace { padding: 14px; }
+      .bottom-bar { padding: 10px 14px; }
+      .bottom-status { display: none; }
+      .ch-row { grid-template-columns: 44px minmax(80px, 1fr) 64px 120px; }
+      .ch-row .meter-cell { display: none; }
+    }
+  </style>
+</head>
+<body>
+
+  <!-- ZONE A: Apple Sticky Top Navigation (1 Row, Full Width) -->
+  <header class="topbar">
+    <div class="tb-left">
+      <div class="brand-mark" aria-hidden="true">
+        <svg width="17" height="17" viewBox="0 0 26 26" stroke="currentColor" stroke-width="2.4" stroke-linecap="round">
+          <path d="M3 11v4M8 6v14M13 2v22M18 8v10M23 11v4" />
+        </svg>
+      </div>
+
+      <!-- 공간 · 예배 프로필 통합 컨텍스트 버튼 -->
+      <div class="pop-wrap">
+        <button class="util-btn" id="ctxBtn" title="공간 및 예배 프로필 전환·생성">
+          <strong id="ctxRoom">본당</strong>
+          <span class="sep">·</span>
+          <span class="sub" id="ctxProfile">주일 2부 예배</span>
+          <span class="caret">▾</span>
+        </button>
+
+        <div class="popover left" id="ctxPop">
+          <div class="pop-label">공간</div>
+          <select class="apple-select" id="selRoom">
+            <option value="본당">본당 (18.0 m × 14.0 m)</option>
+            <option value="청년부실">청년부실 (12.0 m × 9.0 m)</option>
+            <option value="소예배실">소예배실 (10.0 m × 8.0 m)</option>
+          </select>
+          <div class="mini-grid">
+            <button class="btn-compact accent" onclick="openNewDialog('room')">+ 새 공간</button>
+            <button class="btn-compact" onclick="notify('현재 공간을 다른 이름으로 저장')">다른 이름으로 저장</button>
+          </div>
+
+          <div class="pop-divider"></div>
+
+          <div class="pop-label">예배 프로필</div>
+          <select class="apple-select" id="selProfile">
+            <option value="주일 2부 예배">주일 2부 예배</option>
+            <option value="금요 기도회">금요 기도회</option>
+            <option value="청년 찬양예배">청년 찬양예배</option>
+          </select>
+          <div class="mini-grid">
+            <button class="btn-compact accent" onclick="openNewDialog('profile')">+ 새 예배 프로필</button>
+            <button class="btn-compact" id="dupProfileBtn">현재 프로필 복제</button>
+          </div>
+
+          <div class="pop-divider"></div>
+
+          <div class="mini-grid" style="margin-top:0">
+            <button class="btn-compact" onclick="notify('JSON 백업 내보내기 / 가져오기')">JSON 백업</button>
+            <button class="btn-compact danger" onclick="notify('선택 항목 삭제 확인')">삭제</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 중앙 4단계 세그먼트 목차 -->
+    <nav class="stepper" aria-label="작업 단계">
+      <button class="step-tab active" data-step="room"><span class="step-num">1</span>공간 설정</button>
+      <button class="step-tab" data-step="devices"><span class="step-num">2</span>장비 체크</button>
+      <button class="step-tab" data-step="sound"><span class="step-num">3</span>원하는 소리</button>
+      <button class="step-tab" data-step="main"><span class="step-num">4</span>메인화면</button>
+    </nav>
+
+    <!-- 우측: 제어 센터 메뉴 (인증·장치조회·태블릿연결·종료 수납) -->
+    <div class="tb-right">
+      <div class="pop-wrap">
+        <button class="util-btn" id="ccBtn">
+          <span class="dot" id="ccDot"></span>
+          <strong class="num" id="ccSummary">연결 2/3</strong>
+          <span class="sub">· 제어 센터</span>
+          <span class="caret">▾</span>
+        </button>
+
+        <div class="popover right" id="ccPop">
+          <div class="pop-label">방송 PC 제어 센터</div>
+          <div class="cc-grid">
+            <div class="cc-tile wide">
+              <div class="cc-ico good">✓</div>
+              <div>
+                <div class="cc-title">로컬 세션 인증 완료</div>
+                <div class="cc-sub">방송 PC · 입력 장치 3개 감지</div>
+              </div>
+            </div>
+            <button class="cc-tile" onclick="notify('방송 PC 장치 목록을 다시 조회했습니다.')">
+              <div class="cc-ico">↻</div>
+              <div class="cc-title">장치 조회</div>
+              <div class="cc-sub">USB · 마이크 갱신</div>
+            </button>
+            <button class="cc-tile blue-outline" id="openPairBtn">
+              <div class="cc-ico blue">⊞</div>
+              <div class="cc-title">태블릿 연결</div>
+              <div class="cc-sub">QR · 6자리 PIN</div>
+            </button>
+            <button class="cc-tile" id="themeTile">
+              <div class="cc-ico">◐</div>
+              <div class="cc-title" id="themeTitle">라이트 모드</div>
+              <div class="cc-sub">다크 스튜디오 기본</div>
+            </button>
+            <button class="cc-tile danger" onclick="notify('연동 프로그램 안전 종료 확인')">
+              <div class="cc-ico bad">⏻</div>
+              <div class="cc-title">프로그램 종료</div>
+              <div class="cc-sub">세션·서버 중지</div>
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <!-- ZONE B: Full-Width 12-Col Bento Workspace -->
+  <div class="workspace">
+    <main class="bento">
+
+      <!-- ==================== STEP 1: 공간 설정 ==================== -->
+      <section class="view active" data-view="room">
+        <div class="tile canvas-tile span-9">
+          <div class="tile-head" style="margin-bottom:14px">
+            <div>
+              <div class="eyebrow">Step 1 · 공간 설정</div>
+              <div class="tile-title" id="roomHeading">본당 평면도 <span class="tile-sub num">18.0 m × 14.0 m</span></div>
+            </div>
+            <span class="status-pill">1칸 = 1 m · 항목을 클릭해 속성 편집</span>
+          </div>
+
+          <div class="blueprint">
+            <svg id="bpSvg" viewBox="0 0 960 500" role="img" aria-label="예배당 평면도">
+              <defs>
+                <pattern id="bpGrid" width="44" height="44" patternUnits="userSpaceOnUse">
+                  <path d="M44 0H0V44" fill="none" stroke="var(--grid-line)" stroke-width="1" />
+                </pattern>
+              </defs>
+              <rect id="bpFloor" x="64" y="28" width="832" height="404" rx="14" fill="url(#bpGrid)" stroke="var(--hairline-strong)" stroke-width="1.5" />
+
+              <g class="bp-item" data-item="stage">
+                <rect x="250" y="50" width="460" height="90" rx="8" fill="var(--stage-fill)" stroke="var(--stage-stroke)" stroke-width="1.5" />
+                <text x="480" y="84" text-anchor="middle" fill="var(--stage-text)" font-weight="600" font-size="14">무대 (9.2 m × 3.2 m)</text>
+              </g>
+
+              <g class="bp-item" data-item="seats">
+                <rect x="202" y="198" width="556" height="182" rx="8" fill="var(--seats-fill)" stroke="var(--seats-stroke)" stroke-width="1.5" />
+                <text x="480" y="244" text-anchor="middle" fill="var(--seats-text)" font-weight="600" font-size="14">객석 구역 (12.0 m × 6.8 m)</text>
+              </g>
+
+              <g class="bp-item selected" data-item="mainL" transform="rotate(15 214 126)">
+                <path d="M214 126 L142 290 A170 170 0 0 0 292 282 Z" fill="rgba(41, 151, 255, 0.11)" />
+                <rect x="198" y="110" width="32" height="32" rx="6" fill="#0066cc" />
+                <text x="214" y="102" text-anchor="middle" fill="var(--text-primary)" font-size="11.5" font-weight="600">주 스피커 L</text>
+              </g>
+
+              <g class="bp-item" data-item="mainR" transform="rotate(-15 746 126)">
+                <path d="M746 126 L668 282 A170 170 0 0 0 818 290 Z" fill="rgba(41, 151, 255, 0.11)" />
+                <rect x="730" y="110" width="32" height="32" rx="6" fill="#0066cc" />
+                <text x="746" y="102" text-anchor="middle" fill="var(--text-primary)" font-size="11.5" font-weight="600">주 스피커 R</text>
+              </g>
+
+              <g class="bp-item" data-item="monitor">
+                <rect x="462" y="128" width="36" height="20" rx="5" fill="var(--tile-bg-alt)" stroke="var(--hairline-strong)" stroke-width="1.2" />
+                <text x="480" y="122" text-anchor="middle" fill="var(--text-muted)" font-size="11" font-weight="600">모니터</text>
+              </g>
+
+              <g class="bp-item" data-item="mic">
+                <circle cx="480" cy="312" r="13" fill="#30d158" />
+                <text x="480" y="292" text-anchor="middle" fill="var(--sig-good)" font-size="11.5" font-weight="600">UMIK-1</text>
+              </g>
+
+              <!-- 선택 외곽선(파란 실선 + 꼭짓점 핸들) & 곡선 회전 화살표 레이어 -->
+              <g id="selectionOverlay"></g>
+
+              <!-- 십자(+) 중심선: 겹치지 않는 보라색 · 50% 투명도 · 항상 최상단 레이어 -->
+              <g id="crosshair" opacity="0.5" pointer-events="none" aria-hidden="true">
+                <line x1="480" y1="28" x2="480" y2="432" stroke="var(--crosshair)" stroke-width="1.4" />
+                <line x1="64" y1="230" x2="896" y2="230" stroke="var(--crosshair)" stroke-width="1.4" />
+              </g>
+            </svg>
+
+            <div class="canvas-dock" aria-label="배치 추가">
+              <button class="tool-chip" onclick="notify('무대 항목을 추가했습니다.')"><span class="swatch" style="background:#d99236"></span>+ 무대</button>
+              <button class="tool-chip" onclick="notify('객석 구역을 추가했습니다.')"><span class="swatch" style="background:#4c8de0"></span>+ 객석</button>
+              <button class="tool-chip" onclick="notify('주 스피커를 추가했습니다.')"><span class="swatch" style="background:#0066cc"></span>+ 주 스피커</button>
+              <button class="tool-chip" onclick="notify('모니터 스피커를 추가했습니다.')"><span class="swatch" style="background:#a1a1a6"></span>+ 모니터</button>
+              <button class="tool-chip" onclick="notify('서브 스피커를 추가했습니다.')"><span class="swatch" style="background:#ff9f0a"></span>+ 서브</button>
+              <button class="tool-chip" onclick="notify('UMIK-1 위치를 추가했습니다.')"><span class="swatch" style="background:#30d158"></span>+ UMIK-1</button>
+            </div>
+          </div>
+        </div>
+
+        <aside class="span-3 stack-col" aria-label="문맥형 속성 패널">
+          <div class="tile">
+            <div class="tile-head" style="margin-bottom:6px">
+              <div>
+                <div class="eyebrow">선택한 항목</div>
+                <div class="tile-title" id="inspTitle" style="font-size:19px">주 스피커 L</div>
+              </div>
+              <button class="text-link" id="toRoomBtn">공간 정보</button>
+            </div>
+            <div class="tile-sub" id="inspDesc">공간 외곽 왼쪽 위 원점 기준</div>
+            <div class="field-grid">
+              <div class="field-box"><label>가로 위치 (m)</label><input class="num" id="inpX" value="3.2" /></div>
+              <div class="field-box"><label>세로 위치 (m)</label><input class="num" id="inpY" value="3.8" /></div>
+              <div class="field-box"><label>각도 (°)</label><input class="num" id="inpA" value="15" /></div>
+              <div class="field-box"><label>폭 × 깊이 (m)</label><input class="num" id="inpS" value="0.7 × 0.7" /></div>
+            </div>
+            <div class="mini-grid" style="margin-top:12px">
+              <button class="btn-compact" id="rot90Btn">↻ 90° 회전</button>
+              <button class="btn-compact danger" onclick="notify('선택 항목을 삭제했습니다.')">삭제</button>
+            </div>
+          </div>
+
+          <div class="tile">
+            <div class="toggle-row">
+              <div>
+                <div class="cc-title">좌우 대칭 맞춤</div>
+                <div class="cc-sub">공간 중심선 기준 자동 반사</div>
+              </div>
+              <div class="switch on" id="snapSwitch" role="switch" aria-checked="true"></div>
+            </div>
+          </div>
+
+          <div class="tile">
+            <div class="eyebrow">공간 외곽</div>
+            <div class="tile-title" style="font-size:17px">벽 모양 편집</div>
+            <p class="tile-sub" style="margin:6px 0 12px">꼭짓점을 끌어 예배당 실제 벽 형태에 맞춥니다.</p>
+            <div class="mini-grid">
+              <button class="btn-compact" onclick="notify('꼭짓점 편집 모드로 전환했습니다.')">꼭짓점 편집</button>
+              <button class="btn-compact" onclick="notify('직사각형으로 초기화했습니다.')">직사각형</button>
+            </div>
+          </div>
+        </aside>
+      </section>
+
+      <!-- ==================== STEP 2: 장비 체크 ==================== -->
+      <section class="view" data-view="devices">
+        <div class="tile span-4">
+          <div class="tile-head">
+            <div><div class="eyebrow">디지털 믹서</div><div class="tile-title">Behringer X32</div></div>
+            <span class="status-pill good">● 연결됨</span>
+          </div>
+          <div class="field-box"><label>IPv4 주소</label><input class="num" value="192.168.0.2" /></div>
+          <div class="tile-sub" style="margin-top:auto;padding-top:14px">OSC 응답 <strong class="num" style="color:var(--text-primary);font-weight:600">4 ms</strong> · 32채널 동기화</div>
+        </div>
+
+        <div class="tile span-4">
+          <div class="tile-head">
+            <div><div class="eyebrow">방송 오디오</div><div class="tile-title">USB 방송 입력</div></div>
+            <span class="status-pill good">● 수신 중</span>
+          </div>
+          <div class="field-box"><label>입력 장치 · 좌/우 채널</label><input value="X-USB Audio · CH 1 / CH 2" /></div>
+          <div style="margin-top:auto;padding-top:14px">
+            <div style="display:flex;justify-content:space-between;font-size:12px;margin-bottom:6px">
+              <span class="tile-sub" style="font-size:12px">실시간 수신 레벨</span><span class="num" id="usbDb">-18.4 dBFS</span>
+            </div>
+            <div class="meter-track"><div class="meter-fill" id="usbBar" style="width:62%"></div></div>
+          </div>
+        </div>
+
+        <div class="tile span-4">
+          <div class="tile-head">
+            <div><div class="eyebrow">현장 측정</div><div class="tile-title">UMIK-1 측정 마이크</div></div>
+            <span class="status-pill warn" id="micBadge">● 미확인</span>
+          </div>
+          <div class="field-box"><label>측정 마이크</label><input value="UMIK-1 Gain 18dB (USB)" /></div>
+          <div style="margin-top:auto;padding-top:14px;display:flex;justify-content:space-between;align-items:center;gap:10px">
+            <span class="tile-sub" style="font-size:12.5px" id="micHint">연결 확인으로 수신 여부를 점검하세요.</span>
+            <button class="btn-primary-pill" style="padding:7px 15px;min-height:34px;font-size:13px" id="checkAllBtn">전체 연결 확인</button>
+          </div>
+        </div>
+
+        <div class="tile span-12">
+          <div class="tile-head">
+            <div>
+              <div class="eyebrow">X32 입력 채널 · 풀 와이드 2열 뱅크</div>
+              <div class="tile-title">할당된 채널 <span class="num" id="assignedCount" style="color:var(--link)">16 / 32</span> <span class="tile-sub">· 역할을 바꿔도 게이지와 dBFS 세로 정렬 고정</span></div>
+            </div>
+            <div style="display:flex;gap:8px" id="chFilters">
+              <button class="opt-chip selected" data-filter="all">전체 채널</button>
+              <button class="opt-chip" data-filter="assigned">할당됨</button>
+              <button class="opt-chip" data-filter="unassigned">미할당</button>
+            </div>
+          </div>
+
+          <div class="banks-wrap">
+            <div class="bank-col">
+              <div class="bank-title"><span>BANK A · CH 01 – 16</span><span class="num">16 ch</span></div>
+              <div class="ch-row head">
+                <span>CH</span><span>입력 이름</span><span class="meter-cell">X32 미터</span><span style="text-align:right">dBFS</span><span>역할</span>
+              </div>
+              <div id="bankA"></div>
+            </div>
+
+            <div class="bank-col">
+              <div class="bank-title"><span>BANK B · CH 17 – 32</span><span class="num">16 ch</span></div>
+              <div class="ch-row head">
+                <span>CH</span><span>입력 이름</span><span class="meter-cell">X32 미터</span><span style="text-align:right">dBFS</span><span>역할</span>
+              </div>
+              <div id="bankB"></div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== STEP 3: 원하는 소리 ==================== -->
+      <section class="view" data-view="sound">
+        <div class="tile span-6" id="soundHall"></div>
+        <div class="tile span-6" id="soundOnline"></div>
+      </section>
+
+      <!-- ==================== STEP 4: 메인화면 ==================== -->
+      <section class="view" data-view="main">
+        <div class="tile span-4">
+          <div class="tile-head">
+            <div><div class="eyebrow">1. 선택된 공간</div><div class="tile-title" id="dashRoom">본당</div></div>
+            <button class="text-link" onclick="goStep('room')">편집 ›</button>
+          </div>
+          <div class="tile-sub">18.0 m × 14.0 m · 무대·객석·스피커·UMIK-1 배치 완료</div>
+          <div class="tile-grow" style="margin-top:16px;min-height:92px;border-radius:var(--rounded-md);background:var(--well-bg);border:1px solid var(--hairline);display:flex;align-items:center;justify-content:center;gap:18px;font-size:13px;color:var(--text-secondary)">
+            <span><span style="color:#d99236">■</span> 무대</span>
+            <span><span style="color:#4c8de0">■</span> 객석</span>
+            <span><span style="color:#0066cc">●</span> 스피커 L/R</span>
+            <span><span style="color:#30d158">●</span> UMIK-1</span>
+          </div>
+        </div>
+
+        <div class="tile span-4">
+          <div class="tile-head">
+            <div><div class="eyebrow">2. 장비 실시간 헬스</div><div class="tile-title num" id="dashConn">연결 2 / 3</div></div>
+            <button class="text-link" onclick="goStep('devices')">점검 ›</button>
+          </div>
+          <div class="tile-grow" style="display:flex;flex-direction:column;justify-content:space-between;gap:10px">
+            <div style="display:flex;justify-content:space-between;align-items:center"><span>Behringer X32</span><span class="status-pill good">연결됨</span></div>
+            <div style="display:flex;justify-content:space-between;align-items:center"><span>USB 방송 입력</span><span class="status-pill good">수신 중</span></div>
+            <div style="display:flex;justify-content:space-between;align-items:center"><span>UMIK-1 측정 마이크</span><span class="status-pill warn" id="dashMic">미확인</span></div>
+          </div>
+        </div>
+
+        <div class="tile span-4">
+          <div class="tile-head">
+            <div><div class="eyebrow">3. 소리 목표</div><div class="tile-title">현장 · 온라인 기준</div></div>
+            <button class="text-link" onclick="goStep('sound')">조정 ›</button>
+          </div>
+          <div class="tile-grow" style="display:flex;flex-direction:column;justify-content:space-between;gap:10px">
+            <div class="field-box"><label>현장 (객석)</label><div style="font-weight:600;margin-top:2px" id="dashHall">예배 균형형</div></div>
+            <div class="field-box"><label>온라인 (방송)</label><div style="font-weight:600;margin-top:2px" id="dashOnline">선명하고 또렷한 소리</div></div>
+          </div>
+        </div>
+
+        <div class="tile span-8">
+          <div class="tile-head">
+            <div>
+              <div class="eyebrow">4. 메인 워크벤치 (준비 중)</div>
+              <div class="tile-title">실시간 구간 수집 & AI 음향 조정안 검토</div>
+            </div>
+            <button class="btn-primary-pill" onclick="notify('구간 수집 기능은 다음 스펙에서 통합됩니다.')">구간 수집 시작</button>
+          </div>
+          <p class="tile-sub" style="margin:0">
+            상단 3개 타일로 공간·장비·소리 목표를 한눈에 유지하면서, 현장(UMIK-1)과 온라인(USB 방송 입력)의 주파수 균형을 비교하고 X32 추천 조정안을 검토합니다.
+          </p>
+          <div class="spec-bars" id="specBars" aria-hidden="true"></div>
+        </div>
+
+        <div class="tile span-4">
+          <div class="eyebrow">빠른 제어</div>
+          <div class="tile-title" style="margin-bottom:16px">예배 전 체크</div>
+          <div class="cc-grid tile-grow">
+            <button class="cc-tile" style="justify-content:space-between" onclick="document.getElementById('checkAllBtn').click()">
+              <div class="cc-ico good">⚡</div>
+              <div>
+                <div class="cc-title">전체 연결 확인</div>
+                <div class="cc-sub">X32 · USB · UMIK-1</div>
+              </div>
+            </button>
+            <button class="cc-tile blue-outline" style="justify-content:space-between" onclick="document.getElementById('pairModal').showModal()">
+              <div class="cc-ico blue">⊞</div>
+              <div>
+                <div class="cc-title">태블릿 연결</div>
+                <div class="cc-sub">강대상 원격 모니터링</div>
+              </div>
+            </button>
+          </div>
+        </div>
+      </section>
+
+    </main>
+  </div>
+
+  <!-- ZONE C: Apple floating-sticky-bar (64px) -->
+  <footer class="bottom-bar">
+    <div class="bottom-status" id="bottomStatus">
+      <strong>1 / 4 · 공간 설정</strong> · 본당 · 주일 2부 예배
+    </div>
+    <div class="bottom-actions">
+      <button class="btn-neutral-pill" id="prevBtn" disabled>← 이전</button>
+      <button class="btn-secondary-pill" id="saveBtn">저장</button>
+      <button class="btn-primary-pill" id="nextBtn">다음: 장비 체크 →</button>
+    </div>
+  </footer>
+
+  <!-- 태블릿 연결 모달 -->
+  <dialog class="apple-modal" id="pairModal" aria-labelledby="pairTitle">
+    <div style="display:flex;justify-content:space-between;align-items:center">
+      <div>
+        <div class="eyebrow">원격 세션</div>
+        <h2 id="pairTitle" class="tile-title" style="font-size:19px">태블릿 연결</h2>
+      </div>
+      <button class="btn-compact" onclick="document.getElementById('pairModal').close()">닫기</button>
+    </div>
+    <div class="qr-box" aria-hidden="true">
+      <svg viewBox="0 0 21 21" width="140" height="140" fill="#1d1d1f">
+        <path d="M0 0h7v7H0zM1 1v5h5V1zM2 2h3v3H2zM14 0h7v7h-7zM15 1v5h5V1zM16 2h3v3h-3zM0 14h7v7H0zM1 15v5h5v-5zM2 16h3v3H2zM9 1h2v2H9zM9 5h3v2H9zM1 9h2v2H1zM5 9h4v2H5zM11 9h2v4h-2zM15 9h5v2h-5zM9 14h3v2H9zM14 14h2v3h-2zM18 14h3v2h-3zM11 18h4v3h-4zM17 18h4v3h-4z"/>
+      </svg>
+    </div>
+    <div style="text-align:center">
+      <div class="tile-sub num">https://192.168.0.15:8443/</div>
+      <div style="font-size:28px;font-weight:600;letter-spacing:0.14em;margin:4px 0 12px" class="num">482 917</div>
+    </div>
+    <p class="tile-sub" style="margin:0 0 16px;text-align:center">태블릿을 같은 교회 내부망에 연결한 뒤 QR을 스캔하거나 PIN을 입력하세요.</p>
+    <div class="mini-grid">
+      <button class="btn-compact accent" onclick="notify('새 태블릿 연결 코드를 발급했습니다.')">새 코드 발급</button>
+      <button class="btn-compact danger" onclick="notify('모든 태블릿 연결을 해제했습니다.')">모든 연결 끊기</button>
+    </div>
+  </dialog>
+
+  <!-- 새 공간 / 새 예배 프로필 생성 모달 -->
+  <dialog class="apple-modal" id="newModal" aria-labelledby="newTitle">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px">
+      <div>
+        <div class="eyebrow" id="newEyebrow">새로 만들기</div>
+        <h2 id="newTitle" class="tile-title" style="font-size:19px">새 예배 프로필</h2>
+      </div>
+      <button class="btn-compact" onclick="document.getElementById('newModal').close()">닫기</button>
+    </div>
+    <label class="pop-label" style="display:block;margin-bottom:6px" id="newLabel">프로필 이름</label>
+    <input class="apple-input" id="newNameInput" placeholder="예: 수요 예배" />
+    <p class="tile-sub" id="newHint" style="margin:10px 0 18px"></p>
+    <div style="display:flex;justify-content:flex-end;gap:10px">
+      <button class="btn-neutral-pill" onclick="document.getElementById('newModal').close()">취소</button>
+      <button class="btn-primary-pill" id="newConfirmBtn">만들기</button>
+    </div>
+  </dialog>
+
+  <div class="toast" id="toast"></div>
+
+  <script>
+    const STEPS = [
+      { id: 'room', label: '공간 설정' },
+      { id: 'devices', label: '장비 체크' },
+      { id: 'sound', label: '원하는 소리' },
+      { id: 'main', label: '메인화면' }
+    ];
+    let stepIdx = 0;
+
+    const toast = document.getElementById('toast');
+    let toastTimer;
+    function notify(msg) {
+      toast.textContent = msg;
+      toast.classList.add('show');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => toast.classList.remove('show'), 2300);
+    }
+
+    function updateBottomStatus() {
+      const s = STEPS[stepIdx];
+      document.getElementById('bottomStatus').innerHTML =
+        `<strong>${stepIdx + 1} / ${STEPS.length} · ${s.label}</strong> · ${selRoom.value} · ${selProfile.value}`;
+    }
+
+    function goStep(id) {
+      stepIdx = STEPS.findIndex(s => s.id === id);
+      document.querySelectorAll('.step-tab').forEach(b => b.classList.toggle('active', b.dataset.step === id));
+      document.querySelectorAll('.view').forEach(v => v.classList.toggle('active', v.dataset.view === id));
+      document.getElementById('prevBtn').disabled = stepIdx === 0;
+      const nextBtn = document.getElementById('nextBtn');
+      if (stepIdx === STEPS.length - 1) {
+        nextBtn.disabled = true;
+        nextBtn.textContent = '마지막 단계';
+      } else {
+        nextBtn.disabled = false;
+        nextBtn.textContent = `다음: ${STEPS[stepIdx + 1].label} →`;
+      }
+      updateBottomStatus();
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+
+    document.querySelectorAll('.step-tab').forEach(b => b.onclick = () => goStep(b.dataset.step));
+    document.getElementById('prevBtn').onclick = () => stepIdx > 0 && goStep(STEPS[stepIdx - 1].id);
+    document.getElementById('nextBtn').onclick = () => stepIdx < STEPS.length - 1 && goStep(STEPS[stepIdx + 1].id);
+    document.getElementById('saveBtn').onclick = () => notify('현재 공간 배치 및 예배 프로필을 내부 저장소에 저장했습니다.');
+
+    // Popovers
+    const ctxPop = document.getElementById('ctxPop');
+    const ccPop = document.getElementById('ccPop');
+    document.getElementById('ctxBtn').onclick = (e) => {
+      e.stopPropagation(); ccPop.classList.remove('open'); ctxPop.classList.toggle('open');
+    };
+    document.getElementById('ccBtn').onclick = (e) => {
+      e.stopPropagation(); ctxPop.classList.remove('open'); ccPop.classList.toggle('open');
+    };
+    document.addEventListener('click', (e) => {
+      if (!e.target.closest('.pop-wrap')) {
+        ctxPop.classList.remove('open'); ccPop.classList.remove('open');
+      }
+    });
+
+    document.getElementById('openPairBtn').onclick = () => {
+      ccPop.classList.remove('open');
+      document.getElementById('pairModal').showModal();
+    };
+
+    // Context switcher + New Room / New Profile creation
+    const selRoom = document.getElementById('selRoom');
+    const selProfile = document.getElementById('selProfile');
+
+    selRoom.onchange = () => {
+      const name = selRoom.value;
+      document.getElementById('ctxRoom').textContent = name;
+      document.getElementById('roomHeading').firstChild.textContent = name + ' 평면도 ';
+      document.getElementById('dashRoom').textContent = name;
+      updateBottomStatus();
+      notify(`공간을 '${name}'(으)로 전환했습니다.`);
+    };
+    selProfile.onchange = () => {
+      document.getElementById('ctxProfile').textContent = selProfile.value;
+      updateBottomStatus();
+      notify(`예배 프로필을 '${selProfile.value}'(으)로 전환했습니다.`);
+    };
+
+    document.getElementById('dupProfileBtn').onclick = () => {
+      const dup = selProfile.value + ' 복사';
+      selProfile.add(new Option(dup, dup));
+      selProfile.value = dup;
+      document.getElementById('ctxProfile').textContent = dup;
+      updateBottomStatus();
+      ctxPop.classList.remove('open');
+      notify(`'${dup}' 프로필을 복제해 저장했습니다.`);
+    };
+
+    let newKind = 'profile';
+    function openNewDialog(kind) {
+      newKind = kind;
+      ctxPop.classList.remove('open');
+      document.getElementById('newEyebrow').textContent = kind === 'room' ? '공간 추가' : '예배 프로필 추가';
+      document.getElementById('newTitle').textContent = kind === 'room' ? '새 공간 만들기' : '새 예배 프로필 만들기';
+      document.getElementById('newLabel').textContent = kind === 'room' ? '공간 이름' : '예배 프로필 이름';
+      document.getElementById('newNameInput').value = kind === 'room' ? '새 예배당' : '수요 예배';
+      document.getElementById('newHint').textContent = kind === 'room'
+        ? '직사각형 기본 배치(18 m × 14 m)로 새 공간을 바로 생성합니다.'
+        : `현재 공간('${selRoom.value}')에 연결된 빈 예배 프로필을 바로 생성합니다. 기존 채널 구성을 이어받으려면 '현재 프로필 복제'를 사용하세요.`;
+      document.getElementById('newModal').showModal();
+    }
+
+    document.getElementById('newConfirmBtn').onclick = () => {
+      const val = document.getElementById('newNameInput').value.trim();
+      if (!val) return;
+      if (newKind === 'room') {
+        selRoom.add(new Option(`${val} (18.0 m × 14.0 m)`, val));
+        selRoom.value = val;
+        selRoom.onchange();
+      } else {
+        selProfile.add(new Option(val, val));
+        selProfile.value = val;
+        selProfile.onchange();
+      }
+      document.getElementById('newModal').close();
+    };
+
+    // Theme toggle (Dark Studio Default)
+    document.getElementById('themeTile').onclick = () => {
+      const isLight = document.body.classList.toggle('light');
+      document.getElementById('themeTitle').textContent = isLight ? '다크 스튜디오' : '라이트 모드';
+      notify(isLight ? 'Apple 라이트 모드(Parchment)로 전환했습니다.' : 'Apple 다크 스튜디오 모드로 전환했습니다.');
+    };
+
+    // Step 1: Blueprint selection + exact-fit solid blue outline + interactive curved rotation handle
+    const bpSvg = document.getElementById('bpSvg');
+    const selOverlay = document.getElementById('selectionOverlay');
+    const SVG_NS = 'http://www.w3.org/2000/svg';
+
+    const ITEM_DATA = {
+      room:    { title: '본당 (공간 정보)', desc: '예배당 바닥 전체 치수', x: '0.0', y: '0.0', a: 0, s: '18.0 × 14.0', box: { x: 64, y: 28, w: 832, h: 404, rx: 14, cx: 480, cy: 230, resizable: true, rotatable: false } },
+      stage:   { title: '무대', desc: '공간 외곽 왼쪽 위 기준', x: '9.0', y: '2.1', a: 0, s: '9.2 × 3.2', box: { x: 250, y: 50, w: 460, h: 90, rx: 8, cx: 480, cy: 95, rotY: 122, resizable: true, rotatable: true } },
+      mainL:   { title: '주 스피커 L', desc: '공간 외곽 왼쪽 위 기준', x: '3.2', y: '3.8', a: 15, s: '0.7 × 0.7', box: { x: 198, y: 110, w: 32, h: 32, rx: 6, cx: 214, cy: 126, rotY: 162, resizable: false, rotatable: true } },
+      mainR:   { title: '주 스피커 R', desc: '공간 외곽 왼쪽 위 기준', x: '14.8', y: '3.8', a: -15, s: '0.7 × 0.7', box: { x: 730, y: 110, w: 32, h: 32, rx: 6, cx: 746, cy: 126, rotY: 162, resizable: false, rotatable: true } },
+      monitor: { title: '모니터 스피커', desc: '무대 중앙 전면 모니터', x: '9.0', y: '3.5', a: 0, s: '0.8 × 0.5', box: { x: 462, y: 128, w: 36, h: 20, rx: 5, cx: 480, cy: 138, rotY: 168, resizable: false, rotatable: true } },
+      seats:   { title: '객석 구역', desc: '회중 청취 영역', x: '9.0', y: '9.1', a: 0, s: '12.0 × 6.8', box: { x: 202, y: 198, w: 556, h: 182, rx: 8, cx: 480, cy: 289, rotY: 358, resizable: true, rotatable: true } },
+      mic:     { title: 'UMIK-1 측정 마이크', desc: '현장 기준 측정 위치', x: '9.0', y: '10.6', a: 0, s: '0.2 × 0.2', box: { x: 467, y: 299, w: 26, h: 26, cx: 480, cy: 312, r: 13, rotY: 344, resizable: false, rotatable: true } }
+    };
+
+    let selectedKey = 'mainL';
+    let dragRot = null;
+
+    function svgEl(tag, attrs = {}) {
+      const node = document.createElementNS(SVG_NS, tag);
+      for (const [k, v] of Object.entries(attrs)) node.setAttribute(k, String(v));
+      return node;
+    }
+
+    function clientToSvg(e) {
+      const pt = bpSvg.createSVGPoint();
+      pt.x = e.clientX;
+      pt.y = e.clientY;
+      return pt.matrixTransform(bpSvg.getScreenCTM().inverse());
+    }
+
+    function normalizeAngle(deg) {
+      let a = Math.round(deg) % 360;
+      if (a > 180) a -= 360;
+      if (a <= -180) a += 360;
+      return a;
+    }
+
+    function applyItemTransform(key) {
+      const d = ITEM_DATA[key];
+      if (!d || !d.box) return;
+      const g = bpSvg.querySelector(`.bp-item[data-item="${key}"]`);
+      if (g) g.setAttribute('transform', `rotate(${d.a} ${d.box.cx} ${d.box.cy})`);
+    }
+
+    function renderSelectionOverlay(showBadge = false) {
+      selOverlay.innerHTML = '';
+      const d = ITEM_DATA[selectedKey];
+      if (!d || !d.box) return;
+      const b = d.box;
+
+      const wrap = svgEl('g', { transform: `rotate(${d.a} ${b.cx} ${b.cy})` });
+
+      // 1) 객체 기존 외곽선(rx 포함)과 완전히 동일한 파란 실선 + 공간·객석·무대에만 크기 조절 사각 핸들 표시
+      if (b.r) {
+        wrap.appendChild(svgEl('circle', { class: 'sel-outline', cx: b.cx, cy: b.cy, r: b.r }));
+      } else {
+        wrap.appendChild(svgEl('rect', {
+          class: 'sel-outline', x: b.x, y: b.y, width: b.w, height: b.h, rx: b.rx || 0, ry: b.rx || 0
+        }));
+        if (b.resizable) {
+          const pts = [
+            [b.x, b.y], [b.x + b.w, b.y], [b.x, b.y + b.h], [b.x + b.w, b.y + b.h],
+            [b.cx, b.y], [b.cx, b.y + b.h], [b.x, b.cy], [b.x + b.w, b.cy]
+          ];
+          pts.forEach(([px, py]) => {
+            wrap.appendChild(svgEl('rect', {
+              class: 'sel-handle-sq', x: px - 3.5, y: py - 3.5, width: 7, height: 7
+            }));
+          });
+        }
+      }
+
+      // 2) 곡선 양방향 회전 화살표 핸들 (회전 가능한 항목만 표시, 객석·무대는 내부 아래쪽 배치)
+      if (b.rotatable) {
+        const handle = svgEl('g', {
+          class: 'rot-handle' + (dragRot ? ' dragging' : ''),
+          transform: `translate(${b.cx} ${b.rotY})`
+        });
+        handle.appendChild(svgEl('circle', { r: 24, fill: 'transparent' }));
+        handle.appendChild(svgEl('path', {
+          class: 'rot-arrow',
+          d: 'M -28 -2 L -16 -9 L -17 -4 Q 0 5 17 -4 L 16 -9 L 28 -2 L 19 6 L 18 1 Q 0 10 -18 1 L -19 6 Z'
+        }));
+
+        handle.addEventListener('pointerdown', (e) => {
+          e.stopPropagation();
+          const p = clientToSvg(e);
+          dragRot = {
+            key: selectedKey,
+            startPtr: Math.atan2(p.y - b.cy, p.x - b.cx) * (180 / Math.PI),
+            startAng: d.a
+          };
+          bpSvg.setPointerCapture(e.pointerId);
+          renderSelectionOverlay(true);
+        });
+
+        wrap.appendChild(handle);
+
+        if (showBadge) {
+          const badge = svgEl('g', { transform: `translate(${b.cx} ${b.rotY + 26}) rotate(${-d.a})` });
+          badge.appendChild(svgEl('rect', { class: 'rot-badge-bg', x: -24, y: -11, width: 48, height: 22, rx: 11 }));
+          const txt = svgEl('text', { class: 'rot-badge-txt', x: 0, y: 4, 'text-anchor': 'middle' });
+          txt.textContent = `${d.a}°`;
+          badge.appendChild(txt);
+          wrap.appendChild(badge);
+        }
+      }
+
+      selOverlay.appendChild(wrap);
+    }
+
+    bpSvg.addEventListener('pointermove', (e) => {
+      if (!dragRot) return;
+      const d = ITEM_DATA[dragRot.key];
+      const b = d.box;
+      const p = clientToSvg(e);
+      const curPtr = Math.atan2(p.y - b.cy, p.x - b.cx) * (180 / Math.PI);
+      let next = normalizeAngle(dragRot.startAng + (curPtr - dragRot.startPtr));
+      // 90° 단위 ±5° 자동 맞춤
+      const snap = Math.round(next / 90) * 90;
+      if (Math.abs(next - snap) <= 5) next = normalizeAngle(snap);
+      d.a = next;
+      document.getElementById('inpA').value = String(next);
+      applyItemTransform(dragRot.key);
+      renderSelectionOverlay(true);
+    });
+
+    bpSvg.addEventListener('pointerup', (e) => {
+      if (!dragRot) return;
+      try { bpSvg.releasePointerCapture(e.pointerId); } catch {}
+      dragRot = null;
+      renderSelectionOverlay(false);
+    });
+    bpSvg.addEventListener('pointercancel', () => {
+      dragRot = null;
+      renderSelectionOverlay(false);
+    });
+
+    function selectItem(key) {
+      selectedKey = key;
+      document.querySelectorAll('.bp-item').forEach(x => x.classList.toggle('selected', x.dataset.item === key));
+      const d = ITEM_DATA[key];
+      document.getElementById('inspTitle').textContent = d.title;
+      document.getElementById('inspDesc').textContent = d.desc;
+      document.getElementById('inpX').value = d.x;
+      document.getElementById('inpY').value = d.y;
+      document.getElementById('inpA').value = String(d.a);
+      document.getElementById('inpS').value = d.s;
+      renderSelectionOverlay(false);
+    }
+
+    document.querySelectorAll('.bp-item').forEach(el => {
+      el.addEventListener('pointerdown', (e) => {
+        e.stopPropagation();
+        selectItem(el.dataset.item);
+      });
+    });
+    document.getElementById('bpFloor').addEventListener('pointerdown', () => selectItem('room'));
+    document.getElementById('toRoomBtn').onclick = () => selectItem('room');
+
+    document.getElementById('inpA').addEventListener('input', (e) => {
+      const d = ITEM_DATA[selectedKey];
+      if (!d || !d.box || !d.box.rotatable) return;
+      const val = Number(e.target.value);
+      if (Number.isFinite(val)) {
+        d.a = normalizeAngle(val);
+        applyItemTransform(selectedKey);
+        renderSelectionOverlay(false);
+      }
+    });
+
+    document.getElementById('rot90Btn').onclick = () => {
+      const d = ITEM_DATA[selectedKey];
+      if (!d || !d.box || !d.box.rotatable) return;
+      d.a = normalizeAngle(d.a + 90);
+      document.getElementById('inpA').value = String(d.a);
+      applyItemTransform(selectedKey);
+      renderSelectionOverlay(false);
+      notify(`각도를 ${d.a}°로 회전했습니다.`);
+    };
+
+    // 초기 선택 상태 렌더링
+    selectItem('mainL');
+    document.getElementById('snapSwitch').onclick = function() {
+      const on = this.classList.toggle('on');
+      this.setAttribute('aria-checked', String(on));
+      notify(on ? '좌우 대칭 맞춤 켜짐' : '좌우 대칭 맞춤 꺼짐');
+    };
+
+    // Step 2: Check all + 32-Channel Wide 2-Column Mixer (Strict fixed-column alignment)
+    document.getElementById('checkAllBtn').onclick = () => {
+      document.getElementById('ccSummary').textContent = '연결 3/3';
+      document.getElementById('dashConn').textContent = '연결 3 / 3';
+      const b = document.getElementById('micBadge');
+      b.className = 'status-pill good'; b.textContent = '● 수신 중';
+      document.getElementById('micHint').textContent = 'UMIK-1 정상 수신 (-42.1 dBFS)';
+      const dm = document.getElementById('dashMic');
+      dm.className = 'status-pill good'; dm.textContent = '수신 중';
+      notify('X32 · USB 방송 입력 · UMIK-1 모두 연결 확인 완료');
+    };
+
+    const ROLES = [
+      '미할당', '설교', '리드 보컬', '서브 보컬', '피아노', '세컨 피아노',
+      '어쿠스틱 기타', '일렉 기타', '베이스', '드럼', '기타 입력'
+    ];
+
+    const PRESET_CH = {
+      1:  ['담임목사 설교', '설교', 74],
+      2:  ['찬양 인도자', '리드 보컬', 64],
+      3:  ['싱어 1 (소프라노)', '서브 보컬', 54],
+      4:  ['싱어 2 (알토)', '서브 보컬', 48],
+      5:  ['싱어 3 (테너)', '서브 보컬', 46],
+      6:  ['메인 피아노 L', '피아노', 58],
+      7:  ['메인 피아노 R', '피아노', 56],
+      8:  ['세컨 신디 L', '세컨 피아노', 44],
+      9:  ['세컨 신디 R', '세컨 피아노', 42],
+      10: ['어쿠스틱 기타', '어쿠스틱 기타', 50],
+      11: ['일렉 기타', '일렉 기타', 47],
+      12: ['베이스 기타', '베이스', 62],
+      17: ['드럼 킥', '드럼', 70],
+      18: ['드럼 스네어', '드럼', 66],
+      19: ['드럼 오버헤드 L', '드럼', 60],
+      20: ['드럼 오버헤드 R', '드럼', 58],
+    };
+
+    const CHANNELS = Array.from({ length: 32 }, (_, idx) => {
+      const n = idx + 1;
+      const p = PRESET_CH[n];
+      return {
+        num: n,
+        ch: 'CH ' + String(n).padStart(2, '0'),
+        name: p ? p[0] : '',
+        role: p ? p[1] : '미할당',
+        pct: p ? p[2] : 0
+      };
+    });
+
+    let activeFilter = 'all';
+
+    function updateAssignedCount() {
+      const cnt = CHANNELS.filter(c => c.role !== '미할당').length;
+      document.getElementById('assignedCount').textContent = `${cnt} / 32`;
+    }
+
+    function renderChannels() {
+      const bankA = document.getElementById('bankA');
+      const bankB = document.getElementById('bankB');
+      bankA.innerHTML = '';
+      bankB.innerHTML = '';
+
+      CHANNELS.forEach((c, i) => {
+        const isUnassigned = c.role === '미할당';
+        if (activeFilter === 'assigned' && isUnassigned) return;
+        if (activeFilter === 'unassigned' && !isUnassigned) return;
+
+        const row = document.createElement('div');
+        row.className = 'ch-row';
+        const dbText = c.pct > 0 ? (-42 + c.pct * 0.42).toFixed(1) : '-∞';
+
+        row.innerHTML = `
+          <span class="ch-id">${c.ch}</span>
+          <input class="ch-name-input" placeholder="입력 이름" aria-label="${c.ch} 입력 이름" />
+          <div class="meter-cell"><div class="meter-track"><div class="meter-fill" id="m-${i}" style="width:${c.pct}%"></div></div></div>
+          <span class="ch-db num ${c.pct === 0 ? 'off' : ''}" id="db-${i}">${dbText}</span>
+          <select class="role-select ${isUnassigned ? 'unassigned' : ''}" aria-label="${c.ch} 역할">
+            ${ROLES.map(r => `<option value="${r}" ${r === c.role ? 'selected' : ''}>${r}</option>`).join('')}
+          </select>
+        `;
+
+        const nameInput = row.querySelector('.ch-name-input');
+        nameInput.value = c.name;
+        nameInput.oninput = () => { c.name = nameInput.value; };
+        const sel = row.querySelector('.role-select');
+        sel.onchange = () => {
+          c.role = sel.value;
+          const unassigned = c.role === '미할당';
+          sel.classList.toggle('unassigned', unassigned);
+          if (!unassigned && c.pct === 0) c.pct = 48;
+          if (unassigned) c.pct = 0;
+          updateAssignedCount();
+          if (activeFilter !== 'all') renderChannels();
+        };
+
+        (c.num <= 16 ? bankA : bankB).appendChild(row);
+      });
+      updateAssignedCount();
+    }
+    renderChannels();
+
+    document.querySelectorAll('#chFilters .opt-chip').forEach(btn => {
+      btn.onclick = () => {
+        document.querySelectorAll('#chFilters .opt-chip').forEach(x => x.classList.remove('selected'));
+        btn.classList.add('selected');
+        activeFilter = btn.dataset.filter;
+        renderChannels();
+      };
+    });
+
+    // Step 3: Sound Goal
+    const SOUND_PRESETS = {
+      '예배 균형형': [1, 1, 0, 1],
+      '따뜻하고 부드러운 소리': [0, 1, 0, 0],
+      '선명하고 또렷한 소리': [2, 0, 0, 0],
+      '음원·라이브 워십형': [1, 2, 1, 0],
+      '어쿠스틱·잔잔한 예배형': [0, 1, 1, 2]
+    };
+    const AXES = [
+      ['음색 온도', ['따뜻하게', '균형', '선명하게']],
+      ['공간감(울림)', ['깔끔·건조', '자연스럽게', '넓고 풍성하게']],
+      ['보컬·악기 비중', ['보컬 중심', '보컬·악기 조화', '밴드 에너지']],
+      ['강약(다이나믹)', ['일정·안정적', '자연스럽게', '강약 살리기']]
+    ];
+    const SYMPTOMS = [
+      '큰 소리에서 무전기처럼 들림',
+      '소리가 먹먹하고 답답함',
+      '울림이 과해 가사가 뭉개짐',
+      '소리가 건조하고 뻣뻣함',
+      '고음이 날카롭고 귀가 피곤함',
+      '보컬이 악기에 묻힘',
+      '음량 편차가 커서 듣기 불편함'
+    ];
+
+    function buildSoundCard(elId, dashId, eyebrow, title, initStyle, initSym) {
+      const el = document.getElementById(elId);
+      let curAxes = [...SOUND_PRESETS[initStyle]];
+
+      el.innerHTML = `
+        <div class="tile-head">
+          <div><div class="eyebrow">${eyebrow}</div><div class="tile-title">${title}</div></div>
+          <span class="status-pill" data-style-badge>${initStyle}</span>
+        </div>
+        <div class="pop-label">대표 사운드 형식</div>
+        <div class="chip-group" data-styles>
+          ${Object.keys(SOUND_PRESETS).map(s => `<button class="opt-chip ${s === initStyle ? 'selected' : ''}" data-style="${s}">${s}</button>`).join('')}
+        </div>
+        <div class="pop-label">세부 조절 축</div>
+        <div data-axes>
+          ${AXES.map(([lbl, opts], i) => `
+            <div class="axis-row">
+              <span class="ax-lbl">${lbl}</span>
+              <div class="seg-3" data-axis="${i}">
+                ${opts.map((o, j) => `<button class="seg-btn ${j === curAxes[i] ? 'on' : ''}" data-opt="${j}">${o}</button>`).join('')}
+              </div>
+            </div>
+          `).join('')}
+        </div>
+        <div class="pop-label" style="margin-top:18px">피하고 싶은 증상</div>
+        <div class="chip-group" data-symptoms style="margin-bottom:14px">
+          ${SYMPTOMS.map(s => `<button class="opt-chip ${initSym.includes(s) ? 'warn-selected' : ''}">${s}</button>`).join('')}
+        </div>
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">
+          <span class="pop-label" style="margin:0">자유 메모</span>
+          <span class="tile-sub num" style="font-size:12px" data-cnt>0 / 200</span>
+        </div>
+        <textarea class="memo-box" maxlength="200" placeholder="예: 찬양 인도자 보컬이 피아노에 묻히지 않게 유지"></textarea>
+      `;
+
+      const badge = el.querySelector('[data-style-badge]');
+      function syncStyleFromAxes() {
+        let matched = '직접 설정';
+        for (const [name, vals] of Object.entries(SOUND_PRESETS)) {
+          if (vals.every((v, idx) => v === curAxes[idx])) { matched = name; break; }
+        }
+        badge.textContent = matched;
+        document.getElementById(dashId).textContent = matched;
+        el.querySelectorAll('[data-styles] .opt-chip').forEach(b => b.classList.toggle('selected', b.dataset.style === matched));
+      }
+
+      el.querySelectorAll('[data-styles] .opt-chip').forEach(btn => {
+        btn.onclick = () => {
+          curAxes = [...SOUND_PRESETS[btn.dataset.style]];
+          el.querySelectorAll('[data-axis]').forEach((seg, i) => {
+            seg.querySelectorAll('.seg-btn').forEach((sb, j) => sb.classList.toggle('on', j === curAxes[i]));
+          });
+          syncStyleFromAxes();
+        };
+      });
+
+      el.querySelectorAll('[data-axis]').forEach((seg, i) => {
+        seg.querySelectorAll('.seg-btn').forEach((sb, j) => {
+          sb.onclick = () => {
+            curAxes[i] = j;
+            seg.querySelectorAll('.seg-btn').forEach((x, k) => x.classList.toggle('on', k === j));
+            syncStyleFromAxes();
+          };
+        });
+      });
+
+      el.querySelectorAll('[data-symptoms] .opt-chip').forEach(btn => {
+        btn.onclick = () => btn.classList.toggle('warn-selected');
+      });
+
+      const ta = el.querySelector('textarea');
+      const cnt = el.querySelector('[data-cnt]');
+      ta.oninput = () => cnt.textContent = `${[...ta.value].length} / 200`;
+    }
+
+    buildSoundCard('soundHall', 'dashHall', '음향 경로 A', '현장 (객석)', '예배 균형형', ['울림이 과해 가사가 뭉개짐']);
+    buildSoundCard('soundOnline', 'dashOnline', '음향 경로 B', '온라인 (방송)', '선명하고 또렷한 소리', ['음량 편차가 커서 듣기 불편함', '보컬이 악기에 묻힘']);
+
+    // Step 4: Spectrum preview
+    const specBars = document.getElementById('specBars');
+    const barEls = [];
+    for (let i = 0; i < 28; i++) {
+      const b = document.createElement('div');
+      b.className = 'spec-bar';
+      b.style.height = (24 + Math.random() * 54) + '%';
+      specBars.appendChild(b);
+      barEls.push(b);
+    }
+
+    // Real-time meter & spectrum tick
+    setInterval(() => {
+      const usb = 48 + Math.round(Math.random() * 26);
+      const usbBar = document.getElementById('usbBar');
+      if (usbBar) {
+        usbBar.style.width = usb + '%';
+        document.getElementById('usbDb').textContent = (-36 + usb * 0.28).toFixed(1) + ' dBFS';
+      }
+      CHANNELS.forEach((c, i) => {
+        const m = document.getElementById(`m-${i}`);
+        const d = document.getElementById(`db-${i}`);
+        if (!m || !d) return;
+        if (c.pct === 0) {
+          m.style.width = '0%';
+          m.className = 'meter-fill';
+          d.textContent = '-∞';
+          d.classList.add('off');
+          return;
+        }
+        const val = Math.max(16, Math.min(96, c.pct + (Math.random() * 18 - 9)));
+        m.style.width = val + '%';
+        m.className = 'meter-fill' + (val > 88 ? ' peak' : val > 74 ? ' warn' : '');
+        d.textContent = (-42 + val * 0.42).toFixed(1);
+        d.classList.remove('off');
+      });
+      barEls.forEach((b, idx) => {
+        const bell = Math.sin((idx / 27) * Math.PI);
+        b.style.height = Math.round(16 + bell * 48 + Math.random() * 26) + '%';
+      });
+    }, 550);
+  </script>
+</body>
+</html>

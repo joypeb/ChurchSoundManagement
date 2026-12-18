@@ -58,3 +58,18 @@ test('입력 설정을 복원할 때 현재 모의 연결을 다시 확인한다
   await page.getByText('1 / 3').waitFor()
   assert.equal(await page.locator('meter:visible').count(), 0)
 })
+
+test('SPEC-006-AC46 프로토타입에서 필터를 바꿔도 입력 이름을 일반 텍스트로 유지한다', async t => {
+  const browser = await chromium.launch()
+  t.after(() => browser.close())
+  const page = await browser.newPage()
+  await page.goto(new URL('../prototypes/apple-design-ui.html', import.meta.url).href)
+  await page.click('.step-tab[data-step="devices"]')
+  const input = page.locator('.ch-name-input').first()
+  const name = '합창 "><b>1부</b>'
+  await input.fill(name)
+  await page.click('#chFilters [data-filter="assigned"]')
+  await page.click('#chFilters [data-filter="all"]')
+  assert.equal(await input.inputValue(), name)
+  assert.equal(await page.locator('.ch-row b').count(), 0)
+})

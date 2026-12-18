@@ -54,6 +54,7 @@ async function editor(t, tablet = false) {
 }
 
 async function create(page, width, depth) {
+  await page.click('#ctx-btn')
   await page.click('#create')
   await page.fill('[name=width]', String(width))
   await page.fill('[name=depth]', String(depth))
@@ -62,7 +63,7 @@ async function create(page, width, depth) {
 
 async function save(page) {
   const download = page.waitForEvent('download')
-  await page.click('#room-more summary')
+  await page.click('#ctx-btn')
   await page.click('#room-export')
   return JSON.parse(await readFile(await (await download).path(), 'utf8'))
 }
@@ -232,9 +233,11 @@ test('SPEC-001-AC11 SPEC-001-AC18 SPEC-001-AC28 마우스와 터치로 맞춘 �
   const results = []
   for (const tablet of [false, true]) {
     const page = await editor(t, tablet)
+    await page.click('#ctx-btn')
     for (const selector of ['#room-save', '#room-select', '#create', '#outline', '#snap', '#list']) {
       assert.ok(await page.isVisible(selector))
     }
+    await page.keyboard.press('Escape')
     assert.equal(await page.locator('nav button').count(), 6)
     assert.ok(await page.isChecked('#snap'))
     const right = page.locator('.item[aria-label="주 스피커 2"]')
@@ -320,4 +323,95 @@ test('SPEC-001-AC17 예시 각도를 되돌리면 교체 확인을 생략한다'
   await create(page, 12, 8)
   assert.deepEqual(dialogs, [])
   assert.equal(await page.locator('.item').count(), 0)
+})
+
+test('SPEC-006-AC30 SPEC-006-AC31 SPEC-006-AC32 SPEC-006-AC33 십자 보조선과 선택 외곽선', async (t) => {
+  const page = await editor(t)
+  assert.equal(await page.locator('#boundary').count(), 1)
+  const cross = page.locator('#drawing > #crosshair:last-child')
+  assert.equal(await cross.getAttribute('opacity'), '0.5')
+  assert.equal(await cross.getAttribute('pointer-events'), 'none')
+  assert.equal(await cross.textContent(), '')
+  assert.equal(await cross.locator('path').getAttribute('d'), 'M9 0V14 M0 7H18')
+  assert.equal(await cross.evaluate((e) => getComputedStyle(e).stroke), 'rgb(191, 90, 242)')
+  const colors = (selector) =>
+    page.locator(selector).evaluateAll((els) => els.map((e) => getComputedStyle(e).backgroundColor))
+  const dock = await colors('nav i')
+  assert.equal(new Set(dock).size, 6)
+  assert.deepEqual(await colors('.legend i'), dock)
+  assert.deepEqual(
+    await page
+      .locator('#wood rect,#seats rect:first-child')
+      .evaluateAll((els) => els.map((e) => getComputedStyle(e).fill).reverse()),
+    dock.slice(0, 2),
+  )
+  await page.click('.item[aria-label="UMIK-1 1"]')
+  assert.equal(await page.getAttribute('.sel-outline', 'r'), '0.4')
+  assert.equal(
+    await page.locator('.sel-outline').evaluate((e) => getComputedStyle(e).stroke),
+    'rgb(0, 113, 227)',
+  )
+})
+
+test('SPEC-006-AC34 SPEC-006-AC35 SPEC-006-AC36 SPEC-006-AC37 SPEC-006-AC38 크기 조절과 벽 모양 편집', async (t) => {
+  const page = await editor(t)
+  const handles = page.locator('.sel-handle-sq')
+  assert.equal(await handles.count(), 8)
+  await drag(page, '[data-action=room][data-index="5"]', -4, 1)
+  assert.equal(await page.inputValue('#width'), '18')
+  await drag(page, '[data-action=room][data-index="5"]', 1, 1)
+  assert.equal(await page.inputValue('#width'), '19')
+  assert.equal(await page.inputValue('#depth'), '14')
+  await page.click('#outline')
+  assert.equal(await handles.count(), 0)
+  assert.equal(await page.locator('[data-action=vertex],[data-action=add]').count(), 8)
+  await drag(page, '[data-action=vertex][data-index="0"]', 20, 7)
+  assert.equal(await page.getAttribute('polygon.sel-outline', 'points'), '0,0 19,0 19,14 0,14')
+  await page.click('#reset')
+  assert.equal(await handles.count(), 8)
+  for (const i of [0, 1, 3, 5, 7, 9]) {
+    await page.selectOption('#list', String(i))
+    assert.equal((await handles.count()) > 0, i < 2)
+    const turn = await page.locator('[data-action=turn]').boundingBox()
+    assert.ok(turn.width >= 43.99 && turn.height >= 43.99)
+  }
+})
+
+test('SPEC-006-AC39 SPEC-006-AC40 SPEC-006-AC41 SPEC-006-AC42 SPEC-006-AC43 회전 화살표 위치와 각도 동기화', async (t) => {
+  const page = await editor(t)
+  const turn = page.locator('[data-action=turn]')
+  assert.equal(await turn.count(), 0)
+  await page.selectOption('#list', '1')
+  const inside = () =>
+    turn.evaluate(
+      (e) =>
+        e.getBoundingClientRect().bottom <=
+        document.querySelector('.sel-outline').getBoundingClientRect().bottom,
+    )
+  assert.ok(await inside())
+  await enter(page, '#h', 1)
+  assert.ok(!(await inside()))
+  await page.selectOption('#list', '9')
+  const rotate = async (angle) => {
+    const box = await page.locator('.sel-outline').boundingBox()
+    const x = box.x + box.width / 2,
+      y = box.y + box.height / 2
+    const r = await turn.locator('path').boundingBox()
+    await page.mouse.move(r.x + r.width / 2, r.y + r.height / 2)
+    await page.mouse.down()
+    await page.mouse.move(
+      x - 70 * Math.sin((angle * Math.PI) / 180),
+      y + 70 * Math.cos((angle * Math.PI) / 180),
+    )
+    const value = await page.inputValue('#angle')
+    await page.mouse.up()
+    return value
+  }
+  assert.equal(await rotate(87), '90')
+  await enter(page, '#angle', 20)
+  assert.match(await turn.getAttribute('transform'), /rotate\(20\)/)
+  await page.click('#rotate')
+  assert.match(await turn.getAttribute('transform'), /rotate\(110\)/)
+  await page.selectOption('#list', '0')
+  assert.equal(await rotate(90), '0')
 })

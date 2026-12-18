@@ -9,6 +9,7 @@ export {
   area,
   rotate,
   signs,
+  resizeDirs,
   corners,
   walls,
   edges,
@@ -26,12 +27,12 @@ export {
   fitWalls,
 }
 const types = {
-  stage: ['무대', '#d8a263', 10, 3],
-  seats: ['객석', '#516783', 5, 6],
-  main: ['주 스피커', '#5643cc', 0.9, 1],
-  monitor: ['모니터 스피커', '#d17822', 1, 0.75],
-  sub: ['서브 스피커', '#27354c', 1.2, 1],
-  mic: ['UMIK-1', '#00856d', 0.8, 0.8],
+  stage: ['무대', 'var(--stage)', 10, 3],
+  seats: ['객석', 'var(--seats)', 5, 6],
+  main: ['주 스피커', 'var(--main)', 0.9, 1],
+  monitor: ['모니터 스피커', 'var(--monitor)', 1, 0.75],
+  sub: ['서브 스피커', 'var(--sub)', 1.2, 1],
+  mic: ['UMIK-1', 'var(--mic)', 0.8, 0.8],
 } as const
 const make = (
   type: Kind,
@@ -71,6 +72,7 @@ const signs = [
   [1, 1],
   [-1, 1],
 ]
+const resizeDirs = [...signs, [0, -1], [1, 0], [0, 1], [-1, 0]]
 function corners(p: Item): Point[] {
   return signs.map(([i, j]) => {
     const [dx, dy] = rotate((i * p.w) / 2, (j * p.h) / 2, p.angle)

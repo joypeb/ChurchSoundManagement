@@ -163,7 +163,7 @@ export type SoundApi = {
   readSoundGoal: () => SoundGoal
   applySoundGoal: (goal: SoundGoal) => void
   resetSoundGoal: () => void
-  getStepSummary: () => string
+  getDashboardSummary: () => string
   setStatusMessage: (text: string, opts?: { showGoDevices?: boolean; tone?: 'ok' | 'err' | 'warn' | 'neutral' }) => void
   clearStatusMessage: () => void
 }
@@ -414,7 +414,7 @@ export function initSound(ctx: SoundContext): SoundApi {
     readSoundGoal,
     applySoundGoal,
     resetSoundGoal: () => applySoundGoal(defaultSoundGoal()),
-    getStepSummary: () => `현장 ${state.hall.style} · 온라인 ${state.online.style}`,
+    getDashboardSummary: () => `현장 ${state.hall.style} · 온라인 ${state.online.style}`,
     setStatusMessage,
     clearStatusMessage: () => setStatusMessage(''),
   }

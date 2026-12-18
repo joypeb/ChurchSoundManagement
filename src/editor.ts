@@ -7,7 +7,7 @@ import {
   types,
   area,
   rotate,
-  signs,
+  resizeDirs,
   corners,
   walls,
   edges,
@@ -28,17 +28,11 @@ import {
   problem,
   valid,
 } from './model.js'
-import {
-  type RoomEntry,
-  type StoreData,
-  StoreError,
-  deleteRoom,
-  newId,
-  putRoom,
-  putState,
-} from './store.js'
+import { type RoomEntry, type StoreData, StoreError, deleteRoom, newId, putRoom, putState, renameEntry } from './store.js'
 
 export type EditorContext = {
+  notify: (text: string) => void
+  onStoreError: (text: string) => void
   onStoreUpdated: (store: StoreData) => void
   onAuthExpired: () => void
   onStateChange: () => void
@@ -47,7 +41,9 @@ export type EditorContext = {
 export type EditorApi = {
   applyStore: (store: StoreData, autoRestore: boolean) => void
   isDirty: () => boolean
+  getCurrentRoomId: () => string | null
   getRoomName: () => string
+  rename: (name: string) => Promise<void>
   render: () => void
 }
 
@@ -90,7 +86,7 @@ export function initEditor(ctx: EditorContext): EditorApi {
   } | null = null
   let baseline: string | null = null
 
-  const snapshot = () => JSON.stringify([room.name, room.width, room.depth, walls(room), room.items])
+  const snapshot = () => JSON.stringify({ name: room.name, width: room.width, depth: room.depth, points: walls(room), items: room.items })
   const dirty = () => baseline !== snapshot()
 
   function syncRoomSelect() {
@@ -119,16 +115,23 @@ export function initEditor(ctx: EditorContext): EditorApi {
     ctx.onStateChange()
   }
 
+  let planWidth = 0,
+    planHeight = 0
   function floor() {
     const { width: w, depth: h } = room
     $('size').textContent = w + ' m × ' + h + ' m · ' + round(Math.abs(sizeOf(walls(room)))) + ' m²'
     if (!drag?.space && plan.clientWidth > 0 && plan.clientHeight > 0) {
       $('drawing').removeAttribute('transform')
-      const pad = Math.max(w / plan.clientWidth, h / plan.clientHeight) * 58
+      planWidth = plan.clientWidth
+      planHeight = plan.clientHeight
+      const pad = Math.max(w / planWidth, h / planHeight) * 58
       plan.setAttribute('viewBox', [-pad, -pad, w + 2 * pad, h + 2 * pad].join(' '))
     }
-    $('floor').innerHTML = `<polygon points="${walls(room).join(' ')}" fill="white"/>
- <polygon points="${walls(room).join(' ')}" fill="url(#grid)" stroke="#34445c" stroke-width="3" vector-effect="non-scaling-stroke"/>`
+    $('boundary').firstElementChild!.setAttribute('points', walls(room).join(' '))
+    $('crosshair').innerHTML =
+      `<path d="M${w / 2} 0V${h} M0 ${h / 2}H${w}" stroke-width="2" vector-effect="non-scaling-stroke"/>`
+    $('floor').innerHTML = `<polygon points="${walls(room).join(' ')}" fill="var(--card)"/>
+ <polygon points="${walls(room).join(' ')}" fill="url(#grid)" stroke="var(--muted)" stroke-width="3" vector-effect="non-scaling-stroke"/>`
   }
 
   const pixel = () => {
@@ -138,13 +141,27 @@ export function initEditor(ctx: EditorContext): EditorApi {
 
   function handle(x: number, y: number, action: string, i: number, label = '') {
     return `<g transform="translate(${x} ${y}) scale(${pixel()})" data-action="${action}" data-index="${i}">
- <circle r="16" fill="transparent"/><circle r="${label ? 12 : 7}" stroke="#1d4ed8" stroke-width="2" fill="${label ? '#1d4ed8' : 'white'}"/>
+ <circle r="16" fill="transparent"/><circle r="${label ? 12 : 7}" stroke="#0071e3" stroke-width="2" fill="${label ? '#0071e3' : 'white'}"/>
  <text y="5" text-anchor="middle" font-size="16" fill="white">${label}</text></g>`
   }
 
-  function shapeHandles(v: Point[], action: string) {
-    return v
-      .map(([x, y], i) => handle(x, y, action, i, action === 'vertex' && i === vertex ? '●' : ''))
+  function resizeHandles(
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+    angle: number,
+    action: string,
+    u: number,
+  ) {
+    return resizeDirs
+      .map(([a, b], i) => {
+        if ((!a && w < 88 * u) || (!b && h < 88 * u)) return ''
+        const [dx, dy] = rotate((a * w) / 2, (b * h) / 2, angle)
+        return `<g class="sel-handle-sq" data-action="${action}" data-index="${i}" transform="translate(${x + dx} ${y + dy}) scale(${u})">
+      <rect x="-14" y="-14" width="28" height="28" fill="transparent"/>
+      <rect x="-4" y="-4" width="8" height="8" fill="white" stroke="#0071e3" stroke-width="2"/></g>`
+      })
       .join('')
   }
 
@@ -154,33 +171,35 @@ export function initEditor(ctx: EditorContext): EditorApi {
       h = room.depth
     if (!u) return ''
     if (!p) {
-      if (!editing)
-        return shapeHandles(
-          [
-            [0, 0],
-            [w, 0],
-            [w, h],
-            [0, h],
-          ],
-          'room',
-        )
+      const outline = `<polygon class="sel-outline" points="${walls(room).join(' ')}"/>`
+      if (!editing) return outline + resizeHandles(w / 2, h / 2, w, h, 0, 'room', u)
       return (
+        outline +
         edges(walls(room))
           .map(([[x, y], [a, b]], i) => handle((x + a) / 2, (y + b) / 2, 'add', i, '+'))
-          .join('') + shapeHandles(walls(room), 'vertex')
+          .join('') +
+        walls(room)
+          .map(([x, y], i) => handle(x, y, 'vertex', i, i === vertex ? '●' : ''))
+          .join('')
       )
     }
     const box = corners(area(p) ? { ...p, w: Math.max(p.w, 32 * u), h: Math.max(p.h, 32 * u) } : p),
       top = Math.min(...box.map((a) => a[1]))
     const name = types[p.type][0]
     const x = clamp(p.x, 0, w)
-    const r = p.h / 2 + 30 * u
+    const inside = area(p) && p.h >= 72 * u
+    const r = inside ? p.h / 2 - 24 * u : Math.max(p.h, 32 * u) / 2 + 34 * u
+    const radius = p.type === 'stage' ? 0.12 : area(p) ? 0 : 0.14
+    const outline =
+      p.type === 'mic'
+        ? `<circle class="sel-outline" r="${p.w / 2}"/>`
+        : `<rect class="sel-outline" x="${-p.w / 2}" y="${-p.h / 2}" width="${p.w}" height="${p.h}" rx="${radius}"/>`
     const [dx, dy] = rotate(0, r, p.angle)
     const beam =
       !area(p) && p.type !== 'mic'
-        ? `<g transform="translate(${p.x} ${p.y}) rotate(${p.angle})" fill="#1d4ed8">
+        ? `<g transform="translate(${p.x} ${p.y}) rotate(${p.angle})" fill="#0071e3">
  <path d="M0 0 L-2.5 4.33 A5 5 0 0 0 2.5 4.33Z" opacity=".19"/>
- <path d="M0 .6V3.6" stroke="#1d4ed8" stroke-width=".07"/><path d="M-.23 3.4H.23L0 3.86Z"/></g>`
+ <path d="M0 .6V3.6" stroke="#0071e3" stroke-width=".07"/><path d="M-.23 3.4H.23L0 3.86Z"/></g>`
         : ''
     const lines = guide
       ? `<path d="M${w / 2} 0V${h} M${guide.x} ${guide.y}H${p.x}" stroke="#0f9d73" stroke-width="2" stroke-dasharray="6 4" vector-effect="non-scaling-stroke"/>`
@@ -191,13 +210,15 @@ export function initEditor(ctx: EditorContext): EditorApi {
         ? p.x + dx + (p.x < w / 2 ? 1 : -1) * 82 * u
         : x
     return (
-      `<g pointer-events="none"><clipPath id="boundary"><polygon points="${walls(room).join(' ')}"/></clipPath>
+      `<g pointer-events="none">
  <g clip-path="url(#boundary)">${beam}${lines}</g>
- <path d="M${p.x} ${p.y}l${dx} ${dy}" stroke="#1d4ed8" vector-effect="non-scaling-stroke"/>
+ <g transform="translate(${p.x} ${p.y}) rotate(${p.angle})">${outline}</g>
  <g transform="translate(${labelX} ${labelY}) scale(${u})"><rect x="-77" y="-12" width="154" height="24" rx="7" fill="#142033"/>
  <text y="4" text-anchor="middle" font-size="12" fill="white">${name} · ${signedAngle(p.angle)}°</text></g></g>` +
-      (area(p) ? shapeHandles(box, 'resize') : '') +
-      handle(p.x + dx, p.y + dy, 'turn', 0, '↻')
+      `<g transform="translate(${p.x + dx} ${p.y + dy}) rotate(${p.angle}) scale(${u})" data-action="turn" data-index="0">
+      <rect x="-28" y="${inside ? -34 : -18}" width="56" height="44" fill="transparent"/>
+      <path d="M-18 -6 Q0 9 18 -6 M-10 -7 L-18 -6 L-16 2 M10 -7 L18 -6 L16 2" fill="none" stroke="var(--ink)" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></g>` +
+      (area(p) ? resizeHandles(p.x, p.y, p.w, p.h, p.angle, 'resize', u) : '')
     )
   }
 
@@ -207,21 +228,19 @@ export function initEditor(ctx: EditorContext): EditorApi {
     if (type === 'seats') {
       const width = seatSpan(w, 0.6, 0.72),
         height = seatSpan(h, 0.61, 0.95)
-      if (!width || !height)
-        return `<rect width="${w}" height="${h}" fill="#e8edf4" stroke="#8b9cb3" stroke-width=".04" stroke-dasharray=".12 .08"/>`
+      if (!width || !height) return `<rect width="${w}" height="${h}" fill="var(--seats)"/>`
       return `<rect transform="translate(${(w - width) / 2 - 0.06} ${(h - height) / 2 - 0.13})" x=".06" y=".13" width="${width}" height="${height}" fill="url(#seats)"/>`
     }
     if (type === 'stage')
       return `<rect width="${w}" height="${h}" rx=".12" fill="url(#wood)"/>
- <text x="${w / 2}" y="${h / 2}" font-weight="700" font-size=".52" fill="#71512f" text-anchor="middle">무 대</text>`
+ <text x="${w / 2}" y="${h / 2}" font-weight="700" font-size=".52" fill="black" text-anchor="middle">무 대</text>`
     if (type === 'mic')
-      return '<circle cx=".4" cy=".4" r=".62" fill="#00856d25"/><circle cx=".4" cy=".4" r=".38" fill="#00856d" stroke="white" stroke-width=".08"/><circle cx=".4" cy=".4" r=".12" fill="white"/>'
-    return `<rect width="${w}" height="${h}" rx=".14" fill="${color}"/>
+      return '<circle cx=".4" cy=".4" r=".4" fill="var(--mic)"/><circle cx=".4" cy=".4" r=".12" fill="white"/>'
+    return `<rect width="${w}" height="${h}" rx=".14" fill="${color}" stroke="${type === 'sub' ? '#c7c7cc' : 'none'}" stroke-width=".04"/>
  <g transform="translate(${w / 2} ${h / 2})">${type === 'sub' ? '<circle r=".35" stroke="#94a5bb" stroke-width=".08"/><circle r=".16" fill="#485870"/>' : '<path d="M-.24 -.14H.24L0 .19Z" fill="white"/>'}</g>`
   }
 
   function render() {
-    floor()
     const all = room.items,
       p = all[selected],
       counts: Record<string, number> = {}
@@ -242,13 +261,15 @@ export function initEditor(ctx: EditorContext): EditorApi {
     $('space').hidden = !!p
     $('props').hidden = !p
     $('dimensions').hidden = !(p && area(p))
-    $('overlay').innerHTML = overlay(p)
     input('width').value = String(room.width)
     input('depth').value = String(room.depth)
     $('outline').textContent = editing ? '크기 조절' : '벽 모양 편집'
     $('hint').textContent = editing
       ? '＋로 점을 추가하고 끌어서 이동하세요. 점을 선택한 뒤 삭제 버튼이나 Delete 키로 지울 수 있습니다.'
-      : '모서리를 끌어 크기를 바꾸세요.'
+      : '사각 핸들을 끌어 크기를 바꾸세요.'
+    // 속성 패널의 높이가 바뀐 뒤 평면도 축척과 조작 영역을 함께 계산한다.
+    floor()
+    $('overlay').innerHTML = overlay(p)
     if (p)
       for (const k of ['x', 'y', 'w', 'h', 'angle'] as const)
         input(k).value = String(k === 'angle' ? signedAngle(p.angle) : p[k])
@@ -285,6 +306,7 @@ export function initEditor(ctx: EditorContext): EditorApi {
   $('reset').onclick = () => {
     vertex = -1
     const { points, ...rectangle } = room
+    if (valid(rectangle)) editing = false
     change(rectangle)
   }
   $('removeVertex').onclick = () => {
@@ -302,6 +324,7 @@ export function initEditor(ctx: EditorContext): EditorApi {
     const b = document.createElement('button')
     b.type = 'button'
     b.innerHTML = `<i style="--color:${color}"></i>${name}`
+    document.querySelector('.legend')!.insertAdjacentHTML('beforeend', `<span>${b.innerHTML}</span>`)
     b.onclick = () => {
       if (room.items.length >= 300) return alert('최대 300개까지 배치할 수 있습니다.')
       const p = place(room, type as Kind)
@@ -341,7 +364,7 @@ export function initEditor(ctx: EditorContext): EditorApi {
       drag ||
       dialog.open ||
       saveAsDialog.open ||
-      (e.target as Element).closest('input,textarea,[contenteditable]')
+      (e.target as Element).closest('input,textarea,[contenteditable],dialog,[popover]')
     )
       return
     e.preventDefault()
@@ -395,8 +418,14 @@ export function initEditor(ctx: EditorContext): EditorApi {
       return
     }
     if (action === 'room') {
-      const [a, b] = signs[i]
-      const next = resizeRoom(r, tenth(r.width + a * dx), tenth(r.depth + b * dy), a < 0, b < 0)
+      const [a, b] = resizeDirs[i]
+      const next = resizeRoom(
+        r,
+        a ? tenth(r.width + a * dx) : r.width,
+        b ? tenth(r.depth + b * dy) : r.depth,
+        a < 0,
+        b < 0,
+      )
       change(next)
       if (room === next)
         $('drawing').setAttribute(
@@ -408,10 +437,10 @@ export function initEditor(ctx: EditorContext): EditorApi {
     if (action === 'turn')
       return update({ ...p, angle: snapAngle(p.angle + direction(pos, p) - direction(start, p)) })
     if (action === 'resize') {
-      const [a, b] = signs[i],
+      const [a, b] = resizeDirs[i],
         [u, v] = rotate(dx, dy, -p.angle)
-      const w = Math.max(0.5, tenth(p.w + a * u)),
-        h = Math.max(0.5, tenth(p.h + b * v))
+      const w = a ? Math.max(0.5, tenth(p.w + a * u)) : p.w,
+        h = b ? Math.max(0.5, tenth(p.h + b * v)) : p.h
       const [x, y] = rotate((a * (w - p.w)) / 2, (b * (h - p.h)) / 2, p.angle)
       return update({ ...p, w, h, x: p.x + x, y: p.y + y })
     }
@@ -428,7 +457,7 @@ export function initEditor(ctx: EditorContext): EditorApi {
     render()
   }
   new ResizeObserver(() => {
-    if (!stepRoom.hidden) render()
+    if (!stepRoom.hidden && (planWidth !== plan.clientWidth || planHeight !== plan.clientHeight)) render()
   }).observe(plan)
   plan.onkeydown = (e) => {
     const item = (e.target as Element).closest<SVGElement>('.item')
@@ -444,22 +473,28 @@ export function initEditor(ctx: EditorContext): EditorApi {
     plan.querySelector<SVGElement>('.active')?.focus()
   }
 
+  function reportRoom(text: string) {
+    $('message').textContent = text
+    ctx.notify(text)
+  }
+
   function handleStoreError(prefix: string, err: unknown) {
     if (err instanceof StoreError && err.status === 401) {
       ctx.onAuthExpired()
-      $('message').textContent = `${prefix} · 인증 필요`
+      reportRoom(`${prefix} · 인증 필요`)
       return
     }
-    $('message').textContent = `${prefix} · ${err instanceof Error ? err.message : '요청을 처리할 수 없습니다.'}`
+    if (err instanceof StoreError && err.status >= 500) ctx.onStoreError(err.message)
+    reportRoom(`${prefix} · ${err instanceof Error ? err.message : '요청을 처리할 수 없습니다.'}`)
   }
 
   async function saveToStore(targetId: string, nextRoom: Room) {
     const err = problem(nextRoom)
     if (err) {
-      $('message').textContent = '저장 실패 · ' + err
+      reportRoom('저장 실패 · ' + err)
       return false
     }
-    $('message').textContent = '저장 중...'
+    reportRoom('저장 중...')
     try {
       const store = await putRoom(targetId, cloneRoom(nextRoom), true)
       roomsMap = store.rooms
@@ -469,7 +504,7 @@ export function initEditor(ctx: EditorContext): EditorApi {
       $('title').textContent = room.name
       syncRoomSelect()
       render()
-      $('message').textContent = '저장 완료'
+      reportRoom('저장 완료')
       ctx.onStoreUpdated(store)
       ctx.onStateChange()
       return true
@@ -494,10 +529,11 @@ export function initEditor(ctx: EditorContext): EditorApi {
     if (error) return alert(error)
     if (dirty() && !confirm('저장하지 않은 변경을 버리고 새 공간을 만들까요?')) return dialog.close()
     openRoom(next, true, null)
+    reportRoom('새 공간을 만들었습니다.')
     dialog.close()
   }
 
-  $('room-save').onclick = () => {
+  $('ctx-room-save').onclick = $('room-save').onclick = () => {
     const targetId = currentRoomId && roomsMap[currentRoomId] ? currentRoomId : newId('room')
     void saveToStore(targetId, room)
   }
@@ -520,7 +556,7 @@ export function initEditor(ctx: EditorContext): EditorApi {
     const err = problem(nextRoom)
     if (err) {
       $('save-as-error').textContent = '저장 실패 · ' + err
-      $('message').textContent = '저장 실패 · ' + err
+      reportRoom('저장 실패 · ' + err)
       return
     }
     const ok = await saveToStore(newId('room'), nextRoom)
@@ -539,12 +575,13 @@ export function initEditor(ctx: EditorContext): EditorApi {
       roomsMap = store.rooms
       const ids = Object.keys(roomsMap).sort()
       if (ids.length > 0) {
-        const nextId = store.state.lastRoomId && roomsMap[store.state.lastRoomId] ? store.state.lastRoomId : ids[0]
+        const nextId =
+          store.state.lastRoomId && roomsMap[store.state.lastRoomId] ? store.state.lastRoomId : ids[0]
         openRoom(roomsMap[nextId].room, false, nextId)
       } else {
         openRoom(example, false, null)
       }
-      $('message').textContent = '공간을 삭제했습니다.'
+      reportRoom('공간을 삭제했습니다.')
       ctx.onStoreUpdated(store)
     } catch (error) {
       handleStoreError('삭제 실패', error)
@@ -559,13 +596,13 @@ export function initEditor(ctx: EditorContext): EditorApi {
     }
     const entry = roomsMap[targetId]
     if (!entry) {
-      $('message').textContent = '불러오기 실패 · 저장된 공간을 찾을 수 없습니다.'
+      reportRoom('불러오기 실패 · 저장된 공간을 찾을 수 없습니다.')
       syncRoomSelect()
       return
     }
     const err = problem(entry.room)
     if (err) {
-      $('message').textContent = '불러오기 실패 · ' + err
+      reportRoom('불러오기 실패 · ' + err)
       syncRoomSelect()
       return
     }
@@ -574,6 +611,7 @@ export function initEditor(ctx: EditorContext): EditorApi {
       return
     }
     openRoom(entry.room, false, targetId)
+    reportRoom('공간을 불러왔습니다.')
     try {
       const store = await putState({ lastRoomId: targetId })
       roomsMap = store.rooms
@@ -585,22 +623,17 @@ export function initEditor(ctx: EditorContext): EditorApi {
   }
 
   // 보조 JSON 파일 내보내기·가져오기 (SPEC-001 호환)
-  const closeMore = () => {
-    ;($('room-more') as HTMLDetailsElement).open = false
-  }
   $('room-export').onclick = () => {
-    closeMore()
     if (!valid(room)) return alert('배치의 크기와 위치를 확인하세요.')
     const a = document.createElement('a')
     a.href = URL.createObjectURL(new Blob([JSON.stringify(room, null, 2)], { type: 'application/json' }))
     a.download = room.name + '.json'
     a.click()
     setTimeout(() => URL.revokeObjectURL(a.href), 30000)
-    $('message').textContent = '다운로드한 JSON 파일로 다시 불러올 수 있습니다.'
+    reportRoom('다운로드한 JSON 파일로 다시 불러올 수 있습니다.')
     ctx.onStateChange()
   }
   $('room-import').onclick = () => {
-    closeMore()
     input('file').click()
   }
   input('file').onchange = async () => {
@@ -609,14 +642,18 @@ export function initEditor(ctx: EditorContext): EditorApi {
     input('file').value = ''
     try {
       const r = parseRoom(await f.text())
-      if (!dirty() || confirm('저장하지 않은 변경을 버리고 불러올까요?')) openRoom(r, false, null)
+      if (!dirty() || confirm('저장하지 않은 변경을 버리고 불러올까요?')) {
+        openRoom(r, false, null)
+        reportRoom('JSON 배치를 가져왔습니다.')
+      }
     } catch (error) {
-      $('message').textContent =
+      reportRoom(
         error instanceof SyntaxError
           ? 'JSON 문법이 올바르지 않습니다.'
           : error instanceof Error
             ? error.message
-            : '파일을 읽을 수 없습니다.'
+            : '파일을 읽을 수 없습니다.',
+      )
     }
   }
 
@@ -631,7 +668,7 @@ export function initEditor(ctx: EditorContext): EditorApi {
       }
       const ids = Object.keys(roomsMap).sort()
       const lastId = store.state.lastRoomId
-      const targetId = lastId && roomsMap[lastId] ? lastId : ids[0] ?? null
+      const targetId = lastId && roomsMap[lastId] ? lastId : (ids[0] ?? null)
       if (!targetId) {
         if (!dirty()) openRoom(example, false, null)
         else syncRoomSelect()
@@ -639,7 +676,7 @@ export function initEditor(ctx: EditorContext): EditorApi {
       }
       const err = problem(roomsMap[targetId].room)
       if (err) {
-        $('message').textContent = '불러오기 실패 · ' + err
+        reportRoom('불러오기 실패 · ' + err)
         syncRoomSelect()
         return
       }
@@ -650,7 +687,22 @@ export function initEditor(ctx: EditorContext): EditorApi {
       openRoom(roomsMap[targetId].room, false, targetId)
     },
     isDirty: dirty,
+    getCurrentRoomId: () => (currentRoomId && roomsMap[currentRoomId] ? currentRoomId : null),
     getRoomName: () => room.name,
+    async rename(name) {
+      const id = currentRoomId
+      if (id) {
+        const store = await renameEntry('rooms', id, name)
+        roomsMap = store.rooms
+        if (baseline) baseline = JSON.stringify({ ...JSON.parse(baseline), name })
+        ctx.onStoreUpdated(store)
+      }
+      room.name = name
+      $('title').textContent = name
+      syncRoomSelect()
+      ctx.onStateChange()
+      reportRoom(id ? '공간 이름을 변경했습니다.' : '공간 이름을 변경했습니다. 공간을 저장하세요.')
+    },
     render,
   }
 }
