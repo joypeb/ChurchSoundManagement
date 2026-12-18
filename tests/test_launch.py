@@ -218,7 +218,7 @@ class LaunchTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp, patch('bridge.STORE_PATH',Path(tmp)/'store.json'):
             store = bridge._empty_store()
             store['rooms']['a'] = dict(id='a',room=sample_room())
-            store['profiles']['b'] = dict(id='b',name='예배',roomId='a',settings=sample_settings())
+            store['profiles']['b'] = dict(id='b',name='예배',roomId='a',settings=sample_settings(),soundGoal=bridge.default_sound_goal())
             store['state'].update(lastRoomId='a',lastProfileId='b')
             bridge.save_store(store)
             self.call('shutdown',{},local)

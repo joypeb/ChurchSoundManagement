@@ -7,12 +7,29 @@ export type Settings = {
   mic: { device: string }
   channels: Channel[]
 }
+export type SoundAxes = {
+  tone: string
+  space: string
+  balance: string
+  dynamics: string
+}
+export type PathSoundGoal = {
+  style: string
+  axes: SoundAxes
+  symptoms: string[]
+  memo: string
+}
+export type SoundGoal = {
+  hall: PathSoundGoal
+  online: PathSoundGoal
+}
 export type RoomEntry = { id: string; room: Room }
 export type ProfileEntry = {
   id: string
   name: string
   roomId: string | null
   settings: Settings
+  soundGoal?: SoundGoal
 }
 export type StoreState = { lastRoomId: string | null; lastProfileId: string | null }
 export type StoreData = {
@@ -94,7 +111,13 @@ export const deleteRoom = (id: string) =>
   api('DELETE', '/api/store/rooms/' + encodeURIComponent(id))
 export const putProfile = (
   id: string,
-  payload: { name: string; roomId: string | null; settings: Settings; select?: boolean },
+  payload: {
+    name: string
+    roomId: string | null
+    settings: Settings
+    soundGoal: SoundGoal
+    select?: boolean
+  },
 ) => api('PUT', '/api/store/profiles/' + encodeURIComponent(id), payload)
 export const deleteProfile = (id: string) =>
   api('DELETE', '/api/store/profiles/' + encodeURIComponent(id))

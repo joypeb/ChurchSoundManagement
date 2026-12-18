@@ -36,6 +36,10 @@ def sample_settings():
     }
 
 
+def sample_sound_goal():
+    return bridge.default_sound_goal()
+
+
 class BridgeTest(unittest.TestCase):
     def test_access(self):
         """SPEC-002-AC4 SPEC-002-AC22 SPEC-002-AC23 SPEC-002-AC27 SPEC-002-AC29"""
@@ -201,7 +205,7 @@ class BridgeTest(unittest.TestCase):
                 req(
                     'PUT',
                     '/api/store/profiles/p1',
-                    body={'name': '주일', 'roomId': '', 'settings': sample_settings()},
+                    body={'name': '주일', 'roomId': '', 'settings': sample_settings(), 'soundGoal': sample_sound_goal()},
                 )[0],
                 400,
             )
@@ -209,7 +213,7 @@ class BridgeTest(unittest.TestCase):
                 req(
                     'PUT',
                     '/api/store/profiles/p1',
-                    body={'name': '주일', 'roomId': '../room', 'settings': sample_settings()},
+                    body={'name': '주일', 'roomId': '../room', 'settings': sample_settings(), 'soundGoal': sample_sound_goal()},
                 )[0],
                 400,
             )
@@ -236,12 +240,12 @@ class BridgeTest(unittest.TestCase):
             # SPEC-003-AC14: profile name trim boundary 0/1/60/61
             for bad_name in ('', '   ', '가' * 61):
                 self.assertEqual(
-                    req('PUT', '/api/store/profiles/p1', body={'name': bad_name, 'roomId': 'room-a', 'settings': sample_settings()})[0],
+                    req('PUT', '/api/store/profiles/p1', body={'name': bad_name, 'roomId': 'room-a', 'settings': sample_settings(), 'soundGoal': sample_sound_goal()})[0],
                     400,
                 )
             for ok_name in (' 가 ', '나' * 60):
                 self.assertEqual(
-                    req('PUT', '/api/store/profiles/p1', body={'name': ok_name, 'roomId': 'room-a', 'settings': sample_settings()})[0],
+                    req('PUT', '/api/store/profiles/p1', body={'name': ok_name, 'roomId': 'room-a', 'settings': sample_settings(), 'soundGoal': sample_sound_goal()})[0],
                     200,
                 )
 
@@ -253,7 +257,7 @@ class BridgeTest(unittest.TestCase):
             dirty_settings['x32']['status'] = '연결됨'
             dirty_settings['channels'][0]['level'] = -6.0
             self.assertEqual(
-                req('PUT', '/api/store/profiles/p2', body={'name': '금요기도회', 'roomId': 'room-a', 'settings': dirty_settings})[0],
+                req('PUT', '/api/store/profiles/p2', body={'name': '금요기도회', 'roomId': 'room-a', 'settings': dirty_settings, 'soundGoal': sample_sound_goal()})[0],
                 200,
             )
             disk = json.loads(store_path.read_text(encoding='utf-8'))
@@ -288,10 +292,10 @@ class BridgeTest(unittest.TestCase):
             self.assertEqual(req('PUT', '/api/store/rooms/room-bad2', body={'room': bad_room_rotated})[0], 400)
             bad_usb = sample_settings()
             bad_usb['usb']['right'] = 1
-            self.assertEqual(req('PUT', '/api/store/profiles/p-bad', body={'name': '오류', 'settings': bad_usb})[0], 400)
+            self.assertEqual(req('PUT', '/api/store/profiles/p-bad', body={'name': '오류', 'settings': bad_usb, 'soundGoal': sample_sound_goal()})[0], 400)
             bad_ch = sample_settings()
             bad_ch['channels'] = bad_ch['channels'][:10]
-            self.assertEqual(req('PUT', '/api/store/profiles/p-bad2', body={'name': '오류', 'settings': bad_ch})[0], 400)
+            self.assertEqual(req('PUT', '/api/store/profiles/p-bad2', body={'name': '오류', 'settings': bad_ch, 'soundGoal': sample_sound_goal()})[0], 400)
 
             # SPEC-003-AC18: deleting a room clears roomId on ALL referencing profiles
             self.assertEqual(req('DELETE', '/api/store/rooms/room-a')[0], 200)
@@ -313,8 +317,8 @@ class BridgeTest(unittest.TestCase):
 
             # Seed valid room and two referencing profiles
             self.assertEqual(req('PUT', '/api/store/rooms/room-a', body={'room': sample_room('본당')})[0], 200)
-            self.assertEqual(req('PUT', '/api/store/profiles/p1', body={'name': '1부', 'roomId': 'room-a', 'settings': sample_settings()})[0], 200)
-            self.assertEqual(req('PUT', '/api/store/profiles/p2', body={'name': '2부', 'roomId': 'room-a', 'settings': sample_settings()})[0], 200)
+            self.assertEqual(req('PUT', '/api/store/profiles/p1', body={'name': '1부', 'roomId': 'room-a', 'settings': sample_settings(), 'soundGoal': sample_sound_goal()})[0], 200)
+            self.assertEqual(req('PUT', '/api/store/profiles/p2', body={'name': '2부', 'roomId': 'room-a', 'settings': sample_settings(), 'soundGoal': sample_sound_goal()})[0], 200)
             before_bytes = store_path.read_bytes()
 
             # SPEC-003-AC19, SPEC-003-AC30: atomic write failure leaves previous store intact
@@ -343,3 +347,153 @@ class BridgeTest(unittest.TestCase):
                 status3, _, raw3 = req('GET', '/api/store')
                 self.assertEqual(status3, 500)
                 self.assertIn('error', json.loads(raw3))
+
+    def test_sound_goal_validation_normalization_and_compat(self):
+        """SPEC-005-AC11 SPEC-005-AC12 SPEC-005-AC13 SPEC-005-AC14 SPEC-005-AC15 SPEC-005-AC16 SPEC-005-AC23 SPEC-005-AC24 SPEC-005-AC25 SPEC-005-AC26 SPEC-005-AC34 SPEC-005-AC35 SPEC-005-AC39 SPEC-005-AC42 SPEC-005-AC43 SPEC-005-AC44"""
+        with tempfile.TemporaryDirectory() as tmp:
+            store_path = Path(tmp) / 'data' / 'store.json'
+            req = self._start_store_server(store_path)
+
+            # /dist/sound.js static serving check
+            self.assertEqual(req('GET', '/dist/sound.js', token=None)[0], 200)
+
+            # SPEC-005-AC35: unauthenticated PUT rejected with 401
+            valid_body = {'name': '주일', 'roomId': None, 'settings': sample_settings(), 'soundGoal': sample_sound_goal()}
+            self.assertEqual(req('PUT', '/api/store/profiles/p1', token=None, body=valid_body)[0], 401)
+            self.assertEqual(req('PUT', '/api/store/profiles/p1', token='wrong', body=valid_body)[0], 401)
+
+            # SPEC-005-AC11, AC12, AC39, AC44: 0/200 emoji chars, whitespace-only memo, mixed CRLF/CR + consecutive LF, symptom canonical order
+            goal = sample_sound_goal()
+            goal['hall']['style'] = '직접 설정'
+            goal['hall']['axes'] = {'tone': '선명하게', 'space': '넓고 풍성하게', 'balance': '밴드 에너지', 'dynamics': '강약 살리기'}
+            goal['hall']['symptoms'] = ['음량 편차가 커서 듣기 불편함', '큰 소리에서 무전기처럼 들림', '보컬이 악기에 묻힘']
+            goal['hall']['memo'] = '  🎵' + ('가' * 199) + '  \r\n'
+            goal['hall']['extraKey'] = 'strip-me'
+            goal['online']['symptoms'] = []
+            goal['online']['memo'] = ' \r\n\t \n '
+            status, _, raw = req('PUT', '/api/store/profiles/p1', body={'name': '주일', 'roomId': None, 'settings': sample_settings(), 'soundGoal': goal})
+            self.assertEqual(status, 200)
+            saved = json.loads(raw)['profiles']['p1']['soundGoal']
+            self.assertEqual(len(saved['hall']['memo']), 200)
+            self.assertTrue(saved['hall']['memo'].startswith('🎵'))
+            self.assertEqual(saved['online']['memo'], '')
+            self.assertNotIn('extraKey', saved['hall'])
+            self.assertEqual(
+                saved['hall']['symptoms'],
+                ['큰 소리에서 무전기처럼 들림', '보컬이 악기에 묻힘', '음량 편차가 커서 듣기 불편함'],
+            )
+
+            # SPEC-005-AC39: preserve consecutive internal newlines while normalizing CRLF and CR
+            goal_nl = sample_sound_goal()
+            goal_nl['hall']['memo'] = '  첫 줄\r\n\r\n둘째 줄\r셋째 줄  \n'
+            status, _, raw = req('PUT', '/api/store/profiles/p1', body={'name': '주일', 'roomId': None, 'settings': sample_settings(), 'soundGoal': goal_nl})
+            self.assertEqual(status, 200)
+            self.assertEqual(json.loads(raw)['profiles']['p1']['soundGoal']['hall']['memo'], '첫 줄\n\n둘째 줄\n셋째 줄')
+            before_bytes = store_path.read_bytes()
+
+            # SPEC-005-AC16: missing soundGoal / hall / online on PUT -> 400
+            for bad_payload in (
+                {'name': '주일', 'roomId': None, 'settings': sample_settings()},
+                {'name': '주일', 'roomId': None, 'settings': sample_settings(), 'soundGoal': None},
+                {'name': '주일', 'roomId': None, 'settings': sample_settings(), 'soundGoal': {'hall': bridge.default_path_sound_goal()}},
+                {'name': '주일', 'roomId': None, 'settings': sample_settings(), 'soundGoal': {'online': bridge.default_path_sound_goal()}},
+            ):
+                self.assertEqual(req('PUT', '/api/store/profiles/p1', body=bad_payload)[0], 400)
+
+            # SPEC-005-AC13: style-axes mismatch -> 400
+            bad_mismatch = sample_sound_goal()
+            bad_mismatch['hall']['style'] = '예배 균형형'
+            bad_mismatch['hall']['axes']['tone'] = '선명하게'
+            self.assertEqual(req('PUT', '/api/store/profiles/p1', body={'name': '주일', 'roomId': None, 'settings': sample_settings(), 'soundGoal': bad_mismatch})[0], 400)
+
+            # SPEC-005-AC14: matching 5-style axes marked as 직접 설정 -> 400
+            bad_custom = sample_sound_goal()
+            bad_custom['online']['style'] = '직접 설정'
+            self.assertEqual(req('PUT', '/api/store/profiles/p1', body={'name': '주일', 'roomId': None, 'settings': sample_settings(), 'soundGoal': bad_custom})[0], 400)
+
+            # SPEC-005-AC15: undefined style, axis, symptom, duplicate symptom -> 400
+            for mut in (
+                lambda g: g['hall'].__setitem__('style', '없는 형식'),
+                lambda g: g['hall']['axes'].__setitem__('tone', '매우 따뜻'),
+                lambda g: g['hall'].__setitem__('symptoms', ['없는 증상']),
+                lambda g: g['hall'].__setitem__('symptoms', ['보컬이 악기에 묻힘', '보컬이 악기에 묻힘']),
+            ):
+                g = sample_sound_goal()
+                mut(g)
+                self.assertEqual(req('PUT', '/api/store/profiles/p1', body={'name': '주일', 'roomId': None, 'settings': sample_settings(), 'soundGoal': g})[0], 400)
+
+            # SPEC-005-AC42: normalized unicode length 201 -> 400
+            bad_memo = sample_sound_goal()
+            bad_memo['hall']['memo'] = '🎵' * 201
+            self.assertEqual(req('PUT', '/api/store/profiles/p1', body={'name': '주일', 'roomId': None, 'settings': sample_settings(), 'soundGoal': bad_memo})[0], 400)
+
+            # SPEC-005-AC43: missing required subfields or wrong types -> 400
+            for mut in (
+                lambda g: g['hall'].pop('memo'),
+                lambda g: g['hall'].pop('symptoms'),
+                lambda g: g['hall'].pop('axes'),
+                lambda g: g['hall']['axes'].pop('dynamics'),
+                lambda g: g['hall'].__setitem__('memo', 123),
+                lambda g: g['hall'].__setitem__('symptoms', '보컬이 악기에 묻힘'),
+                lambda g: g['hall'].__setitem__('symptoms', [123]),
+                lambda g: g['hall'].__setitem__('style', 1),
+            ):
+                g = sample_sound_goal()
+                mut(g)
+                self.assertEqual(req('PUT', '/api/store/profiles/p1', body={'name': '주일', 'roomId': None, 'settings': sample_settings(), 'soundGoal': g})[0], 400)
+
+            # SPEC-005-AC26: all rejected PUTs preserved existing store bytes
+            self.assertEqual(store_path.read_bytes(), before_bytes)
+
+            # SPEC-005-AC23, AC24: legacy store.json without soundGoal key fills defaults in memory without rewriting file
+            legacy_store = {
+                'rooms': {},
+                'profiles': {'legacy1': {'id': 'legacy1', 'name': '구버전 예배', 'roomId': None, 'settings': sample_settings()}},
+                'state': {'lastRoomId': None, 'lastProfileId': 'legacy1'},
+            }
+            legacy_bytes = json.dumps(legacy_store, ensure_ascii=False, indent=2).encode('utf-8')
+            store_path.write_bytes(legacy_bytes)
+            status, _, raw = req('GET', '/api/store')
+            self.assertEqual(status, 200)
+            loaded = json.loads(raw)
+            self.assertEqual(loaded['profiles']['legacy1']['soundGoal'], bridge.default_sound_goal())
+            self.assertEqual(store_path.read_bytes(), legacy_bytes)
+
+            # SPEC-005-AC25: corrupt soundGoal (explicit null & invalid style) returns 500 and preserves disk bytes
+            for bad_sg in (None, {'hall': {'style': '없음'}, 'online': bridge.default_path_sound_goal()}):
+                corrupt_store = {
+                    'rooms': {},
+                    'profiles': {'bad1': {'id': 'bad1', 'name': '손상 예배', 'roomId': None, 'settings': sample_settings(), 'soundGoal': bad_sg}},
+                    'state': {'lastRoomId': None, 'lastProfileId': 'bad1'},
+                }
+                corrupt_bytes = json.dumps(corrupt_store, ensure_ascii=False).encode('utf-8')
+                store_path.write_bytes(corrupt_bytes)
+                status, _, raw = req('GET', '/api/store')
+                self.assertEqual(status, 500)
+                self.assertIn('error', json.loads(raw))
+                self.assertEqual(store_path.read_bytes(), corrupt_bytes)
+
+            # SPEC-005-AC34: local and remote cookie sessions can save/read soundGoal
+            with bridge.ThreadingHTTPServer(('127.0.0.1', 0), bridge.Handler) as srv:
+                threading.Thread(target=srv.serve_forever, daemon=True).start()
+                self.addCleanup(srv.server_close)
+                self.addCleanup(srv.shutdown)
+                local_tok = bridge.secrets.token_urlsafe(16)
+                remote_tok = bridge.secrets.token_urlsafe(16)
+                exp = bridge.monotonic() + 3600
+                srv.sessions[local_tok] = ('local', exp)
+                srv.sessions[remote_tok] = ('remote', exp)
+                store_path.unlink()
+                for idx, tok in enumerate((local_tok, remote_tok)):
+                    origin = f'http://127.0.0.1:{srv.server_address[1]}'
+                    c = HTTPConnection(*srv.server_address, timeout=2)
+                    c.request(
+                        'PUT',
+                        f'/api/store/profiles/sess-{idx}',
+                        json.dumps(valid_body),
+                        {'Cookie': f'sid={tok}', 'Origin': origin, 'Content-Type': 'application/json'},
+                    )
+                    r = c.getresponse()
+                    r.read()
+                    c.close()
+                    self.assertEqual(r.status, 200)
