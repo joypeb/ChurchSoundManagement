@@ -7,3 +7,4 @@ links: ideas/2026-12-18_apple-ui-redesign.md, prototypes/apple-design-ui.html
 - [idea] 1단계 공간 설정 평면도는 십자 중심선(텍스트 제거·보라색 50% 투명도·최상단), 무대/객석 색상 분리, 1:1 파란 실선 외곽선, 사각 핸들 대상 제한(공간·무대·객석), 객석·무대 내부 하단 곡선 회전 화살표로 확정 → prototypes/apple-design-ui.html
 - [decision] DESIGN-apple.md를 프로젝트 루트에 추가하고 AGENTS.md에 UI/UX 디자인 기준 문서로 등록 → DESIGN-apple.md, AGENTS.md
 - [decision] SPEC-006 전환 시 기존 DOM ID는 유지하되 팝오버·중복 요약 제거에 맞춰 E2E 테스트를 갱신하고, X32 기타 입력의 직접 입력 역할명은 2열 독립 뱅크의 카드 내 2단 확장(안 A)으로 확정 → ideas/2026-12-18_apple-ui-redesign.md
+- [SPEC-006][decision] spec-writer(Neon High) 스펙 작성(57개 AC) 및 spec-reviewer(Gemini Pro) 2차 크로스 모델 리뷰 완료(F-01~F-08, R2-1~R2-2 반영, 판정: 수정 후 진행) → specs/006_apple-ui-redesign/review.md

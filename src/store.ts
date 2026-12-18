@@ -105,6 +105,19 @@ async function api(
 }
 
 export const fetchStore = (signal?: AbortSignal) => api('GET', '/api/store', undefined, signal)
+export async function renameEntry(collection: 'rooms' | 'profiles', id: string, name: string) {
+  try {
+    return await api('PUT', '/api/store/' + collection + '/' + encodeURIComponent(id) + '/name', { name })
+  } catch (error) {
+    // 구버전 연동 프로그램은 /name까지 식별자로 검사한다.
+    const target = collection === 'rooms' ? '공간' : '예배 프로필'
+    if (validId(id) && error instanceof StoreError && error.status === 400 &&
+        error.message === target + ' 식별자가 올바르지 않습니다.') {
+      throw new StoreError(400, '이름 변경을 지원하지 않는 버전입니다. 편집 내용을 저장한 뒤 방송 PC에서 프로그램을 종료하고 예배음향 시작을 다시 실행하세요.')
+    }
+    throw error
+  }
+}
 export const putRoom = (id: string, room: Room, select = true) =>
   api('PUT', '/api/store/rooms/' + encodeURIComponent(id), { room, select })
 export const deleteRoom = (id: string) =>

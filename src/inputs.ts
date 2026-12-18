@@ -9,12 +9,15 @@ import {
   deleteProfile,
   newId,
   putProfile,
+  renameEntry,
   putState,
   validId,
 } from './store.js'
 import { type SoundApi, normalizeSoundGoalForLoad, validateSoundGoal } from './sound.js'
 
 export type InputsContext = {
+  notify: (text: string) => void
+  getCurrentRoomId: () => string | null
   getAuthGen: () => number
   authenticated: () => boolean
   sound: SoundApi
@@ -30,6 +33,8 @@ export type InputsApi = {
   applyStore: (store: StoreData, autoRestore: boolean) => void
   isDirty: () => boolean
   getProfileName: () => string
+  getCurrentProfileId: () => string | null
+  rename: (name: string) => Promise<void>
   getConnectionSummary: () => { connected: number; total: number; text: string }
   setAuthMessage: (text: string, tone: 'warn' | 'ok' | 'err') => void
   setNoteMessage: (text: string) => void
@@ -90,7 +95,7 @@ export function initInputs(ctx: InputsContext): InputsApi {
       <span class="level"><span class="level-bar" hidden><i></i></span><span class="level-text">확인 불가</span></span>
       <select aria-label="${ch} 역할"></select>
       <input hidden class="custom" aria-label="${ch} 직접 입력 역할명" placeholder="직접 입력 역할명">`
-    el('rows').append(row)
+    el(i < 16 ? 'bank-a' : 'bank-b').append(row)
     const [name, custom] = row.querySelectorAll('input')
     const role = row.querySelector('select')!
     const levelBar = row.querySelector<HTMLElement>('.level-bar')!
@@ -169,7 +174,8 @@ export function initInputs(ctx: InputsContext): InputsApi {
     })
   }
 
-  let baseline = ''
+  let baseline: string | null = ''
+  let isNewProfileDraft = false
 
   function options(kind: 'usb' | 'mic', selected: string) {
     const select = document.querySelector<HTMLSelectElement>('#' + kind)!
@@ -179,8 +185,13 @@ export function initInputs(ctx: InputsContext): InputsApi {
     select.value = selected
   }
 
+  const deviceSummary = () => '인증 완료 · 입력 장치 ' + devices.size + '개'
+
   function setAuthMessage(text: string, tone: 'warn' | 'ok' | 'err') {
-    auth.textContent = text
+    if (tone === 'err' && listed) text = deviceSummary() + ' · ' + text
+    auth.parentElement!.hidden = tone === 'ok'
+    el('cc-btn').dataset.authState = tone
+    el('cc-auth').textContent = auth.textContent = text
     auth.className = tone === 'ok' ? 'auth-ok' : tone === 'err' ? 'auth-err' : ''
   }
 
@@ -246,7 +257,10 @@ export function initInputs(ctx: InputsContext): InputsApi {
     const gen = ctx.getAuthGen()
     const report = (status: string) => {
       if (kind === 'devices' || status === '인증 필요') {
-        setAuthMessage(status, status.startsWith('인증 완료') ? 'ok' : status === '인증 필요' ? 'warn' : 'err')
+        setAuthMessage(
+          status,
+          status.startsWith('인증 완료') ? 'ok' : status === '인증 필요' ? 'warn' : 'err',
+        )
       }
       if (kind !== 'devices') state(kind, status)
     }
@@ -292,7 +306,7 @@ export function initInputs(ctx: InputsContext): InputsApi {
             for (const [name, count] of Object.entries<number>(result)) devices.set(name, count)
             listed = true
             for (const k of ['usb', 'mic'] as const) options(k, el(k).value)
-            report('인증 완료 · 입력 장치 ' + devices.size + '개')
+            report(deviceSummary())
             return
           } else if (connected && Array.isArray(result)) {
             rows.forEach((r, i) => {
@@ -308,7 +322,8 @@ export function initInputs(ctx: InputsContext): InputsApi {
       if (!signal.aborted && !connected) report(failure)
     } finally {
       clearTimeout(timer)
-      if (kind === 'devices' && gen === ctx.getAuthGen() && requests.get(kind) === controller) ctx.onAuthSuccess(gen)
+      if (kind === 'devices' && gen === ctx.getAuthGen() && requests.get(kind) === controller)
+        ctx.onAuthSuccess(gen)
     }
   }
 
@@ -328,7 +343,7 @@ export function initInputs(ctx: InputsContext): InputsApi {
     state(kind, '확인 중')
     void request(kind, data[kind])
   }
-  el('check').onclick = () => kinds.forEach(check)
+  el('main-check').onclick = el('check').onclick = () => kinds.forEach(check)
 
   function validateSettings(data: Settings, saving: boolean) {
     if (!data || typeof data !== 'object') throw Error('입력 설정 형식이 올바르지 않습니다.')
@@ -380,16 +395,24 @@ export function initInputs(ctx: InputsContext): InputsApi {
     for (const id of ids) {
       profileSelect.add(new Option(profilesMap[id].name, id))
     }
-    profileSelect.value = currentProfileId && profilesMap[currentProfileId] ? currentProfileId : ''
+    if (isNewProfileDraft) profileSelect.add(new Option('(미저장) ' + draftName(), '__draft__'))
+    profileSelect.value = isNewProfileDraft
+      ? '__draft__'
+      : currentProfileId && profilesMap[currentProfileId]
+        ? currentProfileId
+        : ''
+    el('profile-rename').disabled = !profileSelect.value
     ;(document.getElementById('profile-delete') as HTMLButtonElement).disabled = !(
       currentProfileId && profilesMap[currentProfileId]
     )
   }
 
-  function resetBlankForm() {
+  const draftName = () => profileName.value.trim() || '새 예배 프로필'
+  function resetBlankForm(name?: string) {
+    isNewProfileDraft = !!name
     currentProfileId = null
-    profileName.value = '기본 예배'
-    syncRoomOptions(null)
+    profileName.value = name || '기본 예배'
+    syncRoomOptions(name ? ctx.getCurrentRoomId() : null)
     el('x32').value = ''
     options('usb', '')
     options('mic', '')
@@ -406,11 +429,12 @@ export function initInputs(ctx: InputsContext): InputsApi {
     ctx.sound.resetSoundGoal()
     ctx.sound.clearStatusMessage()
     syncProfileSelect()
-    baseline = formSnapshot()
+    baseline = name ? null : formSnapshot()
     ctx.onStateChange()
   }
 
   function applyProfileToForm(entry: ProfileEntry) {
+    isNewProfileDraft = false
     currentProfileId = entry.id
     profileName.value = entry.name
     syncRoomOptions(entry.roomId)
@@ -436,27 +460,55 @@ export function initInputs(ctx: InputsContext): InputsApi {
 
   const isDirty = () => baseline !== formSnapshot()
 
-  profileName.oninput = () => ctx.onStateChange()
+  profileName.oninput = () => {
+    if (isNewProfileDraft) syncProfileSelect()
+    ctx.onStateChange()
+  }
+
+  const createDialog = document.querySelector<HTMLDialogElement>('#profile-create-dialog')!
+  const createName = el('profile-create-name')
+  const createError = el('profile-create-error')
+  el('profile-create').onclick = () => {
+    createName.value = createError.textContent = ''
+    createDialog.showModal()
+  }
+  el('profile-create-cancel').onclick = () => createDialog.close()
+  el('profile-create-form').onsubmit = (e) => {
+    e.preventDefault()
+    const name = createName.value.trim()
+    if (!name || [...name].length > 60) {
+      createError.textContent = '예배 프로필 이름은 공백 제외 1~60자입니다.'
+      return
+    }
+    createDialog.close()
+    if (isDirty() && !confirm('저장하지 않은 예배 프로필 변경을 버리고 새로 만들까요?')) return
+    resetBlankForm(name)
+    reportProfile('새 예배 프로필 초안을 만들었습니다.')
+  }
   profileRoom.onchange = () => ctx.onStateChange()
+
+  function reportProfile(text: string, options?: Parameters<SoundApi['setStatusMessage']>[1]) {
+    note.textContent = text
+    ctx.notify(text)
+    ctx.sound.setStatusMessage(text, options)
+  }
 
   function handleStoreError(prefix: string, err: unknown) {
     if (err instanceof StoreError && err.status === 401) {
       ctx.onAuthExpired()
       const msg = `${prefix} · 인증 필요`
-      note.textContent = msg
-      ctx.sound.setStatusMessage(msg, { tone: 'warn' })
+      reportProfile(msg, { tone: 'warn' })
       return
     }
+    if (err instanceof StoreError && err.status >= 500) setAuthMessage(err.message, 'err')
     const msg = `${prefix} · ${err instanceof Error ? err.message : '요청을 처리할 수 없습니다.'}`
-    note.textContent = msg
-    ctx.sound.setStatusMessage(msg, { tone: 'err' })
+    reportProfile(msg, { tone: 'err' })
   }
 
   async function saveProfile(targetId: string, name: string, source: 'devices' | 'sound' = 'devices') {
     if (!ctx.authenticated()) {
       const msg = '저장 실패 · 인증 필요'
-      note.textContent = msg
-      ctx.sound.setStatusMessage(msg, { tone: 'warn' })
+      reportProfile(msg, { tone: 'warn' })
       return false
     }
     const trimmed = name.trim()
@@ -474,20 +526,17 @@ export function initInputs(ctx: InputsContext): InputsApi {
       validateSettings(data, true)
     } catch (err) {
       const msg = '저장 실패 · ' + (err instanceof Error ? err.message : '입력값을 확인하세요.')
-      note.textContent = msg
-      ctx.sound.setStatusMessage(msg, { showGoDevices: source === 'sound', tone: 'err' })
+      reportProfile(msg, { showGoDevices: source === 'sound', tone: 'err' })
       return false
     }
     try {
       cleanGoal = validateSoundGoal(rawGoal)
     } catch (err) {
       const msg = '저장 실패 · ' + (err instanceof Error ? err.message : '소리 목표를 확인하세요.')
-      note.textContent = msg
-      ctx.sound.setStatusMessage(msg, { showGoDevices: false, tone: 'err' })
+      reportProfile(msg, { showGoDevices: false, tone: 'err' })
       return false
     }
-    note.textContent = '저장 중...'
-    ctx.sound.setStatusMessage('저장 중...', { tone: 'neutral' })
+    reportProfile('저장 중...', { tone: 'neutral' })
     try {
       const store = await putProfile(targetId, {
         name: trimmed,
@@ -496,8 +545,10 @@ export function initInputs(ctx: InputsContext): InputsApi {
         soundGoal: cleanGoal,
         select: true,
       })
+      if (listed) setAuthMessage(deviceSummary(), 'ok')
       profilesMap = store.profiles
       roomsMap = store.rooms
+      isNewProfileDraft = false
       currentProfileId = targetId
       const saved = store.profiles[targetId]
       profileName.value = saved.name
@@ -505,8 +556,7 @@ export function initInputs(ctx: InputsContext): InputsApi {
       ctx.sound.applySoundGoal(normalizeSoundGoalForLoad(saved.soundGoal))
       syncProfileSelect()
       baseline = formSnapshot()
-      note.textContent = '저장 완료'
-      ctx.sound.setStatusMessage('저장 완료', { tone: 'ok' })
+      reportProfile('저장 완료', { tone: 'ok' })
       ctx.onStoreUpdated(store)
       ctx.onStateChange()
       return true
@@ -519,24 +569,21 @@ export function initInputs(ctx: InputsContext): InputsApi {
   function openProfileSaveAs() {
     if (!ctx.authenticated()) {
       const msg = '저장 실패 · 인증 필요'
-      note.textContent = msg
-      ctx.sound.setStatusMessage(msg, { tone: 'warn' })
+      reportProfile(msg, { tone: 'warn' })
       return
     }
     try {
       validateSettings(readSettings(), true)
     } catch (err) {
       const msg = '저장 실패 · ' + (err instanceof Error ? err.message : '입력값을 확인하세요.')
-      note.textContent = msg
-      ctx.sound.setStatusMessage(msg, { showGoDevices: true, tone: 'err' })
+      reportProfile(msg, { showGoDevices: true, tone: 'err' })
       return
     }
     try {
       validateSoundGoal(ctx.sound.readSoundGoal())
     } catch (err) {
       const msg = '저장 실패 · ' + (err instanceof Error ? err.message : '소리 목표를 확인하세요.')
-      note.textContent = msg
-      ctx.sound.setStatusMessage(msg, { showGoDevices: false, tone: 'err' })
+      reportProfile(msg, { showGoDevices: false, tone: 'err' })
       return
     }
     profileSaveAsName.value = profileName.value.trim() || '기본 예배'
@@ -568,6 +615,10 @@ export function initInputs(ctx: InputsContext): InputsApi {
   document.getElementById('profile-save-as-cancel')!.onclick = () => profileSaveAsDialog.close()
 
   function saveFromSound() {
+    if (isNewProfileDraft) {
+      void saveProfile(newId('profile'), profileName.value, 'sound')
+      return
+    }
     if (currentProfileId && profilesMap[currentProfileId]) {
       void saveProfile(currentProfileId, profileName.value, 'sound')
     } else {
@@ -575,7 +626,7 @@ export function initInputs(ctx: InputsContext): InputsApi {
     }
   }
 
-  el('save').onclick = () => {
+  el('ctx-profile-save').onclick = el('save').onclick = () => {
     const targetId = currentProfileId && profilesMap[currentProfileId] ? currentProfileId : newId('profile')
     void saveProfile(targetId, profileName.value)
   }
@@ -597,7 +648,7 @@ export function initInputs(ctx: InputsContext): InputsApi {
       profilesMap = store.profiles
       roomsMap = store.rooms
       resetBlankForm()
-      note.textContent = '예배 프로필을 삭제했습니다.'
+      reportProfile('예배 프로필을 삭제했습니다.')
       ctx.onStoreUpdated(store)
     } catch (err) {
       handleStoreError('삭제 실패', err)
@@ -608,18 +659,15 @@ export function initInputs(ctx: InputsContext): InputsApi {
     const entry = profilesMap[targetId]
     if (!entry) {
       const msg = '불러오기 실패 · 저장본이 없거나 손상되었습니다.'
-      note.textContent = msg
-      ctx.sound.setStatusMessage(msg, { tone: 'err' })
+      reportProfile(msg, { tone: 'err' })
       syncProfileSelect()
       return false
     }
     try {
       validateProfileEntry(entry)
     } catch (err) {
-      const msg =
-        '불러오기 실패 · ' + (err instanceof Error ? err.message : '저장본이 손상되었습니다.')
-      note.textContent = msg
-      ctx.sound.setStatusMessage(msg, { tone: 'err' })
+      const msg = '불러오기 실패 · ' + (err instanceof Error ? err.message : '저장본이 손상되었습니다.')
+      reportProfile(msg, { tone: 'err' })
       syncProfileSelect()
       return false
     }
@@ -628,7 +676,7 @@ export function initInputs(ctx: InputsContext): InputsApi {
       return false
     }
     applyProfileToForm(entry)
-    note.textContent = '불러오기 완료'
+    reportProfile('불러오기 완료')
     if (persistState) {
       try {
         const store = await putState({ lastProfileId: targetId })
@@ -653,6 +701,7 @@ export function initInputs(ctx: InputsContext): InputsApi {
         return
       }
       resetBlankForm()
+      reportProfile('예배 프로필 선택을 해제했습니다.')
       try {
         const store = await putState({ lastProfileId: null })
         profilesMap = store.profiles
@@ -667,9 +716,9 @@ export function initInputs(ctx: InputsContext): InputsApi {
   }
 
   el('load').onclick = async () => {
-    const targetId = profileSelect.value || currentProfileId || ''
+    const targetId = currentProfileId || ''
     if (!targetId) {
-      note.textContent = '불러오기 실패 · 선택된 예배 프로필이 없습니다.'
+      reportProfile('불러오기 실패 · 선택된 예배 프로필이 없습니다.')
       return
     }
     await loadProfileById(targetId, false, '저장하지 않은 예배 프로필 변경을 버리고 다시 불러올까요?')
@@ -683,6 +732,7 @@ export function initInputs(ctx: InputsContext): InputsApi {
     resetSession,
     discover: () => request('devices', {}),
     applyStore(store: StoreData, autoRestore: boolean) {
+      if (listed) setAuthMessage(deviceSummary(), 'ok')
       const wasDirty = isDirty()
       const prevRoomVal = profileRoom.value || null
       profilesMap = store.profiles
@@ -695,7 +745,7 @@ export function initInputs(ctx: InputsContext): InputsApi {
           baseline = formSnapshot()
         } else {
           syncRoomOptions(prevRoomVal && roomsMap[prevRoomVal] ? prevRoomVal : null)
-          if (prevRoomVal && !roomsMap[prevRoomVal]) {
+          if (baseline && prevRoomVal && !roomsMap[prevRoomVal]) {
             const parsed = JSON.parse(baseline)
             if (parsed.roomId === prevRoomVal) {
               parsed.roomId = null
@@ -716,11 +766,33 @@ export function initInputs(ctx: InputsContext): InputsApi {
         }
         return
       }
-      void loadProfileById(lastId, false, '저장하지 않은 예배 프로필 변경을 버리고 저장된 프로필을 불러올까요?')
+      void loadProfileById(
+        lastId,
+        false,
+        '저장하지 않은 예배 프로필 변경을 버리고 저장된 프로필을 불러올까요?',
+      )
     },
     isDirty,
+    async rename(name) {
+      const id = currentProfileId
+      if (id) {
+        const store = await renameEntry('profiles', id, name)
+        profilesMap = store.profiles
+        if (baseline) baseline = JSON.stringify({ ...JSON.parse(baseline), name })
+        ctx.onStoreUpdated(store)
+      }
+      profileName.value = name
+      syncProfileSelect()
+      ctx.onStateChange()
+      reportProfile(id ? '예배 프로필 이름을 변경했습니다.' : '초안 이름을 변경했습니다. 예배 프로필을 저장하세요.')
+    },
+    getCurrentProfileId: () => currentProfileId,
     getProfileName: () =>
-      currentProfileId && profilesMap[currentProfileId] ? profilesMap[currentProfileId].name : '미선택',
+      currentProfileId && profilesMap[currentProfileId]
+        ? profilesMap[currentProfileId].name
+        : isNewProfileDraft
+          ? draftName()
+          : '미선택',
     getConnectionSummary() {
       const connected = kinds.filter((k) => ['연결됨', '수신 중'].includes(statuses[k])).length
       const parts = kinds.map((k) => `${kindLabels[k]} ${statuses[k]}`)
@@ -732,8 +804,7 @@ export function initInputs(ctx: InputsContext): InputsApi {
     },
     setAuthMessage,
     setNoteMessage: (text: string) => {
-      note.textContent = text
-      ctx.sound.setStatusMessage(text, { tone: 'err' })
+      reportProfile(text, { tone: 'err' })
     },
     saveFromSound,
     saveAsFromSound: openProfileSaveAs,

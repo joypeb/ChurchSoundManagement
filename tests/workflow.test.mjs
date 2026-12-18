@@ -71,6 +71,14 @@ async function createApp(t, initialStore, opts = {}) {
       if (hooks.getStoreHandler) return hooks.getStoreHandler(route, store)
       return route.fulfill({ json: store })
     }
+    const rename = path.match(/^\/api\/store\/(rooms|profiles)\/([^/]+)\/name$/)
+    if (rename && req.method() === 'PUT') {
+      const [, collection, id] = rename
+      const entry = store[collection][id]
+      const target = collection === 'rooms' ? entry.room : entry
+      target.name = req.postDataJSON().name
+      return route.fulfill({ json: store })
+    }
     if (path.startsWith('/api/store/rooms/') && req.method() === 'PUT') {
       if (hooks.failRoomSave) {
         hooks.failRoomSave = false
@@ -140,7 +148,7 @@ async function createApp(t, initialStore, opts = {}) {
   return { page, calls, stateUpdates, hooks, getStore: () => store, setStore: (s) => (store = s) }
 }
 
-test('SPEC-003-AC1 SPEC-003-AC2 SPEC-003-AC3 SPEC-003-AC4 SPEC-003-AC5 SPEC-003-AC6 SPEC-003-AC9 SPEC-003-AC45 단일 화면 4단계 흐름과 미저장 편집 보존', async (t) => {
+test('SPEC-006-AC8 SPEC-006-AC9 SPEC-003-AC1 SPEC-003-AC2 SPEC-003-AC3 SPEC-003-AC4 SPEC-003-AC5 SPEC-003-AC6 SPEC-003-AC9 SPEC-003-AC45 단일 화면 4단계 흐름과 미저장 편집 보존', async (t) => {
   const { page, calls } = await createApp(t)
   // SPEC-004-AC12 SPEC-004-AC13 SPEC-004-AC62 SPEC-004-AC63 SPEC-003-AC20: 인증 전 자동 조회 없음
   assert.equal(calls.length, 0)
@@ -155,6 +163,7 @@ test('SPEC-003-AC1 SPEC-003-AC2 SPEC-003-AC3 SPEC-003-AC4 SPEC-003-AC5 SPEC-003-
   await page.evaluate(() => window.scrollTo(0, 500))
   const headerTop = await page.locator('.app-header').evaluate((el) => el.getBoundingClientRect().top)
   assert.ok(headerTop <= 1)
+  assert.ok(await page.locator('.step-footer').evaluate(e=>e.getBoundingClientRect().bottom===innerHeight))
 
   // SPEC-003-AC3: 1단계 이전 비활성, 다음 활성
   assert.ok(await page.isDisabled('#prev-step'))
@@ -178,9 +187,9 @@ test('SPEC-003-AC1 SPEC-003-AC2 SPEC-003-AC3 SPEC-003-AC4 SPEC-003-AC5 SPEC-003-
   await page.click('#next-step')
   assert.equal(await page.locator('#step-nav [aria-current="step"]').getAttribute('data-step'), 'sound')
   // SPEC-003-AC9: 3단계 요약 표시
-  assert.match(await page.locator('#step-sound [data-summary="room"]').innerText(), /본당/)
-  assert.equal(await page.locator('#step-sound [data-summary="profile"]').innerText(), '미선택')
-  assert.match(await page.locator('#step-sound [data-summary="connection"]').innerText(), /연결 0\/3/)
+  assert.match(await page.locator('#ctx-btn [data-summary="room"]').innerText(), /본당/)
+  assert.equal(await page.locator('#ctx-btn [data-summary="profile"]').innerText(), '미선택')
+  assert.match(await page.locator('#cc-btn').innerText(), /연결 0\/3/)
 
   await page.click('#next-step')
   assert.equal(await page.locator('#step-nav [aria-current="step"]').getAttribute('data-step'), 'main')
@@ -245,8 +254,9 @@ test('SPEC-003-AC7 SPEC-003-AC8 문맥형 속성 패널 3분기(미선택·무�
 
 test('SPEC-003-AC10 SPEC-003-AC11 SPEC-003-AC43 SPEC-003-AC44 상태색·세 필터 개수·수준 막대와 채널별 3초 중단', async (t) => {
   const { page } = await createApp(t, undefined, { path: '/inputs.html' })
+  await page.click('#cc-btn')
   await page.click('#refresh')
-  await page.getByText(/인증 완료/).waitFor()
+  await page.locator('#cc-btn[data-auth-state="ok"]').waitFor()
 
   // SPEC-003-AC10: 역할 변경 시 전체·할당됨·미할당 세 개수 갱신
   assert.equal(await page.innerText('#count'), '전체 32 · 할당됨 0 · 미할당 32')
@@ -305,10 +315,11 @@ test('SPEC-003-AC10 SPEC-003-AC11 SPEC-003-AC43 SPEC-003-AC44 상태색·세 필
   assert.equal(await page.locator('#rows .row').nth(0).locator('.level-text').innerText(), '-8 dBFS')
 })
 
-test('SPEC-003-AC12 SPEC-003-AC13 SPEC-003-AC14 SPEC-003-AC18 SPEC-003-AC26 SPEC-003-AC31 SPEC-003-AC39 SPEC-003-AC40 SPEC-003-AC41 내부 저장 CRUD·복제·삭제·보조 JSON', async (t) => {
+test('SPEC-006-AC25 SPEC-003-AC12 SPEC-003-AC13 SPEC-003-AC14 SPEC-003-AC18 SPEC-003-AC26 SPEC-003-AC31 SPEC-003-AC39 SPEC-003-AC40 SPEC-003-AC41 내부 저장 CRUD·복제·삭제·보조 JSON', async (t) => {
   const { page, hooks, getStore } = await createApp(t)
+  await page.click('#cc-btn')
   await page.click('#refresh')
-  await page.getByText(/인증 완료/).waitFor()
+  await page.locator('#cc-btn[data-auth-state="ok"]').waitFor()
 
   // SPEC-003-AC12, AC39: 공간 저장, 덮어쓰기, 다른 이름으로 저장, 전체 값 복원
   await page.click('#room-save')
@@ -323,6 +334,7 @@ test('SPEC-003-AC12 SPEC-003-AC13 SPEC-003-AC14 SPEC-003-AC18 SPEC-003-AC26 SPEC
   assert.equal(Object.keys(getStore().rooms).length, 1)
 
   // 다른 이름으로 저장 -> 모달 내 오류 표시 및 독립된 새 공간 생성
+  await page.click('#ctx-btn')
   await page.click('#room-save-as')
   await page.fill('#save-as-name', '   ')
   await page.click('#save-as-form .primary')
@@ -346,13 +358,13 @@ test('SPEC-003-AC12 SPEC-003-AC13 SPEC-003-AC14 SPEC-003-AC18 SPEC-003-AC26 SPEC
 
   // SPEC-003-AC26: 보조 JSON 내보내기 및 가져오기 (내보내기 후에도 미저장 상태 유지)
   const dlPromise = page.waitForEvent('download')
-  await page.click('#room-more summary')
+  await page.click('#ctx-btn')
   await page.click('#room-export')
   const exported = JSON.parse(await readFile(await (await dlPromise).path(), 'utf8'))
   assert.equal(exported.width, 22)
   assert.equal(exported.name, '소예배실')
   // 보조 메뉴 JSON 가져오기 왕복 (미저장 편집 교체 확인 수락)
-  await page.click('#room-more summary')
+  await page.click('#ctx-btn')
   const chooserPromise = page.waitForEvent('filechooser')
   page.once('dialog', (d) => d.accept())
   await page.click('#room-import')
@@ -366,6 +378,7 @@ test('SPEC-003-AC12 SPEC-003-AC13 SPEC-003-AC14 SPEC-003-AC18 SPEC-003-AC26 SPEC
   assert.equal(await page.inputValue('#width'), '22')
 
   // 원래 첫 공간 선택 -> width 20 복원 (AC39)
+  await page.click('#ctx-btn')
   await page.selectOption('#room-select', firstRoomId)
   assert.equal(await page.inputValue('#width'), '20')
 
@@ -396,6 +409,7 @@ test('SPEC-003-AC12 SPEC-003-AC13 SPEC-003-AC14 SPEC-003-AC18 SPEC-003-AC26 SPEC
   assert.equal(getStore().state.lastProfileId, p1Id)
 
   // 복제 후 수정 저장 시 원본 유지 (SPEC-003-AC13, AC41)
+  await page.click('#ctx-btn')
   await page.click('#profile-duplicate')
   await page.locator('#note').filter({ hasText: '저장 완료' }).waitFor()
   const p2Id = getStore().state.lastProfileId
@@ -408,6 +422,7 @@ test('SPEC-003-AC12 SPEC-003-AC13 SPEC-003-AC14 SPEC-003-AC18 SPEC-003-AC26 SPEC
   assert.equal(getStore().profiles[p2Id].settings.channels[0].name, '2부 보컬')
 
   // SPEC-003-AC40: 다시 불러오기 시 프로필 이름·연결 공간·입력 설정 복원
+  await page.click('#ctx-btn')
   await page.selectOption('#profile-select', p1Id)
   assert.equal(await page.inputValue('#profile-name'), '가'.repeat(60))
   assert.equal(await page.inputValue('#profile-room'), firstRoomId)
@@ -416,6 +431,7 @@ test('SPEC-003-AC12 SPEC-003-AC13 SPEC-003-AC14 SPEC-003-AC18 SPEC-003-AC26 SPEC
   // SPEC-003-AC18: 두 예배 프로필이 참조하는 공간 삭제 -> 둘 다 미지정
   await page.click('#step-nav [data-step="room"]')
   page.once('dialog', (d) => d.accept())
+  await page.click('#ctx-btn')
   await page.click('#room-delete')
   await page.locator('#message').filter({ hasText: '공간을 삭제했습니다.' }).waitFor()
   assert.equal(getStore().profiles[p1Id].roomId, null)
@@ -425,6 +441,7 @@ test('SPEC-003-AC12 SPEC-003-AC13 SPEC-003-AC14 SPEC-003-AC18 SPEC-003-AC26 SPEC
 
   // SPEC-003-AC13: 예배 프로필 삭제
   page.once('dialog', (d) => d.accept())
+  await page.click('#ctx-btn')
   await page.click('#profile-delete')
   await page.locator('#note').filter({ hasText: '삭제했습니다' }).waitFor()
   assert.ok(!getStore().profiles[p1Id])
@@ -449,6 +466,7 @@ test('SPEC-003-AC17 SPEC-003-AC20 SPEC-003-AC21 SPEC-003-AC22 SPEC-003-AC23 SPEC
   assert.equal(calls.length, 0)
   // SPEC-004-AC14 SPEC-004-AC15 SPEC-004-AC16 SPEC-004-AC17
   const authAt = performance.now()
+  await page.click('#cc-btn')
   await page.click('#refresh')
   await page.locator('#title').filter({ hasText: '교육관 B' }).waitFor()
   assert.equal(await page.inputValue('#width'), '10')
@@ -475,6 +493,7 @@ test('SPEC-003-AC17 SPEC-003-AC20 SPEC-003-AC21 SPEC-003-AC22 SPEC-003-AC23 SPEC
     },
     state: { lastRoomId: null, lastProfileId: 'deleted-prof' },
   })
+  await p2.click('#cc-btn')
   await p2.click('#refresh')
   await p2.locator('#title').filter({ hasText: 'A홀' }).waitFor()
   await p2.waitForTimeout(200)
@@ -483,8 +502,9 @@ test('SPEC-003-AC17 SPEC-003-AC20 SPEC-003-AC21 SPEC-003-AC22 SPEC-003-AC23 SPEC
 
   // 3) 빈 저장소 -> 18x14 예시 본당 6종 항목 (AC22)
   const { page: p3 } = await createApp(t)
+  await p3.click('#cc-btn')
   await p3.click('#refresh')
-  await p3.getByText(/인증 완료/).waitFor()
+  await p3.locator('#cc-btn[data-auth-state="ok"]').waitFor()
   assert.match(await p3.innerText('#title'), /본당/)
   assert.equal(await p3.inputValue('#width'), '18')
   assert.equal(await p3.inputValue('#depth'), '14')
@@ -504,8 +524,9 @@ test('SPEC-003-AC17 SPEC-003-AC20 SPEC-003-AC21 SPEC-003-AC22 SPEC-003-AC23 SPEC
     prompts.push(d.type())
     await d.dismiss()
   })
+  await p4.click('#cc-btn')
   await p4.click('#refresh')
-  await p4.getByText(/인증 완료/).waitFor()
+  await p4.locator('#cc-btn[data-auth-state="ok"]').waitFor()
   await p4.waitForTimeout(200)
   assert.deepEqual(prompts, ['confirm', 'confirm'])
   assert.equal(await p4.getByLabel('CH 01 입력 이름').inputValue(), '미저장 편집')
@@ -520,6 +541,7 @@ test('SPEC-003-AC17 SPEC-003-AC20 SPEC-003-AC21 SPEC-003-AC22 SPEC-003-AC23 SPEC
     },
     state: { lastRoomId: null, lastProfileId: 'prof-bad' },
   })
+  await p5.click('#cc-btn')
   await p5.click('#refresh')
   await p5.click('#step-nav [data-step="devices"]')
   await p5.locator('#note').filter({ hasText: /불러오기 실패/ }).waitFor()
@@ -532,6 +554,7 @@ test('SPEC-003-AC28 SPEC-003-AC32 SPEC-003-AC33 저장소 손상 안내, 복원 
   const { page, hooks } = await createApp(t)
   hooks.getStoreHandler = (route) =>
     route.fulfill({ status: 500, json: { error: '내부 저장소를 읽을 수 없습니다: JSON 손상' } })
+  await page.click('#cc-btn')
   await page.click('#refresh')
   await page.locator('#auth').filter({ hasText: /JSON 손상/ }).waitFor()
 
@@ -540,6 +563,7 @@ test('SPEC-003-AC28 SPEC-003-AC32 SPEC-003-AC33 저장소 손상 안내, 복원 
   await p2.fill('#width', '17')
   await p2.locator('#width').blur()
   hooks2.getStoreHandler = (route) => route.fulfill({ status: 401 })
+  await p2.click('#cc-btn')
   await p2.click('#refresh')
   await p2.locator('#auth').filter({ hasText: /만료/ }).waitFor()
   assert.equal(await p2.inputValue('#width'), '17')
@@ -567,10 +591,12 @@ test('SPEC-003-AC28 SPEC-003-AC32 SPEC-003-AC33 저장소 손상 안내, 복원 
       },
     })
   }
+  await p3.click('#cc-btn')
   await p3.click('#refresh')
   await p3.waitForTimeout(50)
   // 세션 변경 후 재인증
 
+  await p3.click('#cc-btn')
   await p3.click('#refresh')
   await p3.locator('#title').filter({ hasText: '새 인증 공간' }).waitFor()
   await p3.waitForTimeout(450)
@@ -588,9 +614,11 @@ test('SPEC-003-AC28 SPEC-003-AC32 SPEC-003-AC33 저장소 손상 안내, 복원 
     },
     { path: '/inputs.html' },
   )
+  await p4.click('#cc-btn')
   await p4.click('#refresh')
-  await p4.getByText(/인증 완료/).waitFor()
+  await p4.locator('#cc-btn[data-auth-state="ok"]').waitFor()
   hooks4.session = null
+  await p4.click('#ctx-btn')
   await p4.selectOption('#profile-select', 'prof-a')
   await p4.locator('#note').filter({ hasText: /인증 필요/ }).waitFor()
   await p4.waitForTimeout(150)
@@ -626,15 +654,19 @@ test('SPEC-003-AC27 PC(1280x800)와 태블릿(768x1024) 모든 단계 버튼·�
 test('SPEC-004-AC11 SPEC-004-AC21 SPEC-004-AC22 SPEC-004-AC23 SPEC-004-AC24 SPEC-004-AC25 SPEC-004-AC77 SPEC-004-AC80 SPEC-004-AC81 SPEC-004-AC82 SPEC-004-AC83 SPEC-004-AC84 로컬 제어', async t => {
   const { page, calls } = await createApp(t)
   await page.reload()
-  await page.locator('#pair').waitFor()
-  await page.waitForFunction(() => document.querySelector('#auth').innerText.includes('인증 완료'))
+  await page.locator('#cc-btn[data-auth-state="ok"]').waitFor()
   assert.equal(calls[0].path, '/api/devices')
   let addresses = { '10.0.0.1': '유선 LAN', '192.168.1.2': 'Wi-Fi' }
   let bound
   await page.route('**/api/pair', route => route.fulfill({ json: {addresses, bound, pin:'000123', qr:'test'} }))
   for (const button of await page.locator('.step-btn').all()) {
     await button.click()
+    await page.click('#cc-btn')
     assert.ok(await page.isVisible('#pair') && await page.isVisible('#shutdown'))
+    for (const el of await page.locator('#pair,#shutdown').all()) {
+      const box = await el.boundingBox()
+      assert.ok(box.width >= 44 && box.height >= 44)
+    }
   }
   await page.click('#pair')
   await page.locator('#matrix').waitFor()
@@ -645,7 +677,7 @@ test('SPEC-004-AC11 SPEC-004-AC21 SPEC-004-AC22 SPEC-004-AC23 SPEC-004-AC24 SPEC
   assert.notEqual(await page.getAttribute('#matrix','d'), path)
   assert.match(await page.innerText('#address'), /192\.168\.1\.2/)
   assert.equal(await page.innerText('#pin'), '000123')
-  for (const el of await page.locator('#pairing button,#adapter,#pair,#shutdown').all()) {
+  for (const el of await page.locator('#pairing button,#adapter').all()) {
     const box = await el.boundingBox()
     assert.ok(box.width >= 44 && box.height >= 44)
   }
@@ -666,11 +698,13 @@ test('SPEC-004-AC11 SPEC-004-AC21 SPEC-004-AC22 SPEC-004-AC23 SPEC-004-AC24 SPEC
     assert.match(d.message(), /저장.*태블릿/)
     return d.dismiss()
   })
+  await page.click('#cc-btn')
   await page.click('#shutdown')
   assert.equal(calls.filter(c=>c.path==='/api/shutdown').length,0)
   await page.route('**/api/shutdown', route => route.fulfill({json:{}}))
   await page.route('**/api/session', route => route.abort())
   page.once('dialog', d => d.accept())
+  await page.click('#cc-btn')
   await page.click('#shutdown')
   await page.getByText(/종료 완료/).waitFor()
 })
@@ -685,6 +719,7 @@ test('SPEC-004-AC65 SPEC-004-AC57 장치 응답 오류, 시간 초과, 빈 목�
   for (const body of ['"장치 조회 실패"\n', null, '{}\n']) {
     const before = count
     await page.route('**/api/devices', route => body ? route.fulfill({body}) : undefined)
+    await page.click('#cc-btn')
     await page.click('#refresh')
     await page.locator('#title').filter({hasText:'저장 공간 '+(before+1)}).waitFor()
     assert.equal(count, before+1)
@@ -724,7 +759,7 @@ test('SPEC-004-AC36 SPEC-004-AC37 원격 터치로 네 작업 단계 이동과 �
   const {page,hooks} = await createApp(t, undefined, {viewport:{width:768,height:1024},tablet:true})
   hooks.session = 'remote'
   await page.reload()
-  await page.getByText(/인증 완료/).waitFor()
+  await page.locator('#cc-btn[data-auth-state="ok"]').waitFor()
   await page.fill('#width','19')
   await page.press('#width','Enter')
   await page.tap('#step-nav [data-step=devices]')
@@ -749,6 +784,7 @@ test('SPEC-004-AC33 SPEC-004-AC76 발급 중 연속 클릭과 대화상자 재�
     const pin = fresh ? '222222' : '111111'
     await route.fulfill({ json: { addresses: { '10.0.0.1': 'Wi-Fi' }, pin, qr: pin } })
   })
+  await page.click('#cc-btn')
   await page.click('#pair')
   await page.getByText('111111').waitFor()
   const first = await page.getAttribute('#matrix', 'd')
@@ -757,6 +793,7 @@ test('SPEC-004-AC33 SPEC-004-AC76 발급 중 연속 클릭과 대화상자 재�
   await sent
   const disabled = await renew.isDisabled()
   await page.keyboard.press('Escape')
+  await page.click('#cc-btn')
   await page.click('#pair')
   release()
   assert.ok(disabled)
@@ -768,4 +805,275 @@ test('SPEC-004-AC33 SPEC-004-AC76 발급 중 연속 클릭과 대화상자 재�
   await renew.click()
   await page.getByText(/코드를 가져오지 못했습니다/).waitFor()
   assert.ok(await renew.isEnabled())
+})
+
+test('SPEC-006-AC1 SPEC-006-AC2 SPEC-006-AC3 테마와 전역 메뉴', async t => {
+  const {page} = await createApp(t)
+  const theme = () => page.evaluate(()=>document.body.classList.contains('light')?'light':'dark')
+  assert.equal(await theme(),'dark')
+  await page.fill('#width','21')
+  await page.click('#ctx-btn')
+  // SPEC-006-AC10 SPEC-006-AC11 SPEC-006-AC12 SPEC-006-AC13
+  for (const id of ['room-select','profile-select','room-rename','profile-rename','ctx-room-save','ctx-profile-save']) {
+    assert.ok(await page.isVisible('#'+id))
+  }
+  for (const id of ['room-delete','profile-delete']) assert.ok(await page.isDisabled('#'+id))
+  await page.click('#cc-btn')
+  assert.ok(await page.isHidden('#ctx-pop'))
+  await page.click('#theme-toggle')
+  assert.equal(await theme(),'light')
+  assert.equal(await page.inputValue('#width'),'21')
+  await page.keyboard.press('Escape')
+  assert.ok(await page.isHidden('#cc-pop'))
+  await page.click('#ctx-btn')
+  await page.click('#next-step')
+  assert.ok(await page.isHidden('#ctx-pop'))
+  await page.reload()
+  assert.equal(await theme(),'light')
+  await page.evaluate(()=>localStorage.setItem('worship-theme-v1','invalid'))
+  await page.reload()
+  assert.equal(await theme(),'dark')
+})
+
+test('SPEC-006-AC4 SPEC-006-AC5 SPEC-006-AC6 SPEC-006-AC7 SPEC-006-AC57 화면 경계와 조작 영역', async (t) => {
+  const { page } = await createApp(t)
+  await page.reload()
+  await page.waitForSelector('#cc-btn[data-auth-state=ok]')
+  for (const width of [1280, 1201, 1200, 1081, 1080, 768, 375]) {
+    await page.setViewportSize({ width, height: width === 768 ? 1024 : width === 375 ? 900 : 800 })
+    for (const menu of ['ctx', 'cc']) {
+      await page.click('#' + menu + '-btn')
+      const pop = page.locator('#' + menu + '-pop')
+      assert.ok(
+        await pop.evaluate((e) => {
+          const r = e.getBoundingClientRect()
+          return (
+            r.left >= 0 &&
+            r.right <= innerWidth &&
+            e.scrollWidth <= e.clientWidth &&
+            [...e.querySelectorAll('button,select')].every((c) => c.offsetWidth >= 44 && c.offsetHeight >= 44)
+          )
+        }),
+        menu + width,
+      )
+    }
+    await page.keyboard.press('Escape')
+    // SPEC-006-AC45 SPEC-006-AC46 SPEC-006-AC47 SPEC-006-AC52 SPEC-006-AC53
+    for (const [step, grid] of Object.entries({
+      room: '.room-layout',
+      devices: '#devices',
+      sound: '#sound-grid',
+      main: '.summary-grid',
+    })) {
+      await page.click('#step-nav [data-step=' + step + ']')
+      const boxes = await page
+        .locator(grid + ' > *')
+        .evaluateAll((els) => els.map((e) => e.getBoundingClientRect().toJSON()))
+      assert.equal(boxes[0].x === boxes[1].x, width <= 1080, step + width)
+      if (width > 1080) {
+        assert.ok(boxes.every((b) => Math.abs(b.height - boxes[0].height) < 1))
+        const ratio = step === 'room' ? 3 : 1
+        assert.ok(Math.abs(boxes[0].width + 16 - ratio * (boxes[1].width + 16)) < 1)
+        if (step === 'main') assert.ok(Math.abs(boxes[3].width - 2 * boxes[4].width - 16) < 1)
+      }
+      if (step === 'devices') {
+        assert.equal(await page.locator('#bank-a .row').count(), 16)
+        assert.equal(await page.locator('#bank-b .row').count(), 16)
+        assert.equal(
+          await page.evaluate(
+            () =>
+              document.querySelector('#bank-a').offsetLeft === document.querySelector('#bank-b').offsetLeft,
+          ),
+          width <= 1200,
+        )
+      }
+      if (step === 'sound') assert.equal(await page.locator('#step-sound [data-summary]').count(), 0)
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), step + width)
+    }
+  }
+})
+
+test('SPEC-006-AC14 SPEC-006-AC15 SPEC-006-AC16 SPEC-006-AC17 SPEC-006-AC18 SPEC-006-AC19 SPEC-006-AC20 예배 프로필 초안', async (t) => {
+  for (const session of [null, 'local', 'remote']) {
+    const { page, hooks, calls, getStore } = await createApp(t)
+    if (session) {
+      hooks.session = session
+      await page.reload()
+      await page.waitForSelector('#cc-btn[data-auth-state=ok]')
+      if (session === 'local') {
+        await page.click('#room-save')
+        await page.locator('#message').filter({ hasText: '저장 완료' }).waitFor()
+      }
+    }
+    // SPEC-006-AC21 SPEC-006-AC22 SPEC-006-AC23 SPEC-006-AC24 SPEC-006-AC29 SPEC-006-AC54 SPEC-006-AC55 SPEC-006-AC56
+    await page.click('#step-nav [data-step=main]')
+    assert.equal(await page.isVisible('.auth-alert'), !session)
+    assert.equal(await page.isVisible('#main-pair'), session === 'local')
+    assert.equal(await page.locator('.bottom-actions .primary:visible').count(), 0)
+    assert.equal(await page.locator('.legend i').count(), 6)
+    assert.equal(await page.locator('#step-main [data-step]').count(), 3)
+    await page.click('#cc-btn')
+    for (const id of ['pair', 'shutdown']) assert.equal(await page.isVisible('#' + id), session === 'local')
+    if (session) assert.match(await page.innerText('#cc-auth'), /입력 장치 2개/)
+    await page.click('#ctx-btn')
+    await page.click('#profile-create')
+    const submit = async (name) => {
+      await page.fill('#profile-create-name', name)
+      await page.click('#profile-create-form .primary')
+    }
+    for (const name of ['  ', '🎵'.repeat(61)]) {
+      await submit(name)
+      assert.match(await page.innerText('#profile-create-error'), /1~60자/)
+    }
+    const name = '🎵'.repeat(60)
+    await submit(' ' + name + ' ')
+    assert.match(await page.innerText('#global-status'), /초안/)
+    assert.equal(
+      await page.inputValue('#profile-room'),
+      session === 'local' ? getStore().state.lastRoomId : '',
+    )
+    assert.equal(await page.inputValue('#profile-select'), '__draft__')
+    assert.equal(calls.filter((c) => ['/api/x32', '/api/usb', '/api/mic'].includes(c.path)).length, 0)
+    await page.click('#ctx-btn')
+    await page.click('#profile-create')
+    page.once('dialog', (d) => d.dismiss())
+    await submit('교체')
+    assert.ok(await page.isHidden('#profile-create-dialog'))
+    assert.equal(await page.innerText('#ctx-profile'), name)
+    await page.click('#step-main [data-step=sound]')
+    // SPEC-006-AC27 SPEC-006-AC28 SPEC-006-AC44
+    await page.click('#sound-save')
+    if (!session) {
+      assert.match(await page.innerText('#sound-note'), /인증 필요/)
+      assert.equal(await page.inputValue('#profile-name'), name)
+      continue
+    }
+    await page.click('#sound-go-devices')
+    await page.click('#load')
+    assert.match(await page.innerText('#note'), /실패/)
+    await page.fill('#x32', '192.168.0.2')
+    await page.selectOption('#usb', 'USB')
+    await page.selectOption('#mic', 'UMIK')
+    await page.click('#next-step')
+    hooks.failProfileSave = true
+    await page.click('#sound-save')
+    await page.locator('#sound-note').filter({ hasText: '프로필 저장 실패' }).waitFor()
+    assert.equal(await page.inputValue('#profile-name'), name)
+    assert.ok(await page.isVisible('.auth-alert'))
+    await page.click('#sound-save')
+    await page.locator('#sound-note').filter({ hasText: '저장 완료' }).waitFor()
+    assert.ok(await page.isHidden('.auth-alert'))
+    assert.equal(getStore().profiles[getStore().state.lastProfileId].name, name)
+    assert.doesNotMatch(await page.innerText('#footer-status'), /미저장/)
+    await page.click('#next-step')
+    await page.click('#main-check')
+    await page.locator('#cc-summary').filter({ hasText: '3/3' }).waitFor()
+  }
+})
+
+test('SPEC-006-AC48 SPEC-006-AC49 SPEC-006-AC50 SPEC-006-AC51 두 뱅크의 미터 정렬', async (t) => {
+  const { page } = await createApp(t)
+  await page.reload()
+  await page.waitForSelector('#cc-btn[data-auth-state=ok]')
+  await page.click('#next-step')
+  await page.fill('#x32', '192.168.0.2')
+  await page.click('#check-x32')
+  await page.waitForSelector('.level-bar:visible')
+  const row = page.locator('#bank-b .row').nth(1)
+  const pos = () => row.evaluate((e) => [e.offsetTop, e.offsetHeight])
+  const before = await pos()
+  await page.getByLabel('CH 01 역할').selectOption('기타 입력')
+  assert.ok(
+    await page
+      .locator('.custom')
+      .first()
+      .evaluate((e) => e.offsetTop > e.parentNode.querySelector('select').offsetTop),
+  )
+  assert.deepEqual(await pos(), before)
+  for (const width of [1280, 768]) {
+    await page.setViewportSize({ width, height: width === 768 ? 1024 : 800 })
+    for (const selector of ['.level-bar', '.level-text']) {
+      const positions = await page
+        .locator('#bank-a ' + selector + ':visible')
+        .evaluateAll((els) => els.map((e) => e.offsetLeft))
+      assert.ok(positions.length >= 2 && positions[0] === positions[1])
+    }
+  }
+})
+
+test('SPEC-006-AC58 SPEC-006-AC59 메뉴 저장과 이름 변경은 같은 저장본 및 미저장 편집을 유지한다', async (t) => {
+  const { page, getStore } = await createApp(t)
+  await page.reload()
+  await page.waitForSelector('#cc-btn[data-auth-state=ok]')
+  const menu = async (id) => {
+    await page.click('#ctx-btn')
+    await page.click('#' + id)
+  }
+  const rename = async (kind, name) => {
+    await menu(kind + '-rename')
+    await page.fill('#rename-name', name)
+    await page.click('#rename-form .primary')
+    await page.waitForSelector('#rename-dialog', { state: 'hidden' })
+  }
+  await rename('room', '예배당')
+  await menu('ctx-room-save')
+  await page.locator('#message').filter({ hasText: '저장 완료' }).waitFor()
+  const rid = getStore().state.lastRoomId
+  assert.equal(getStore().rooms[rid].room.name, '예배당')
+  await menu('profile-create')
+  await page.fill('#profile-create-name', '예배')
+  await page.click('#profile-create-form .primary')
+  await rename('profile', '오전 예배')
+  await page.click('#next-step')
+  await page.fill('#x32', '192.168.0.2')
+  await page.selectOption('#usb', 'USB')
+  await page.selectOption('#mic', 'UMIK')
+  await menu('ctx-profile-save')
+  await page.locator('#note').filter({ hasText: '저장 완료' }).waitFor()
+  const pid = getStore().state.lastProfileId
+  assert.equal(getStore().profiles[pid].name, '오전 예배')
+  await page.fill('#x32', '192.168.0.3')
+  await page.click('#prev-step')
+  await page.fill('#width', '20')
+  await page.locator('#width').blur()
+  await page.click('#step-nav [data-step=main]')
+  await menu('room-rename')
+  await page.fill('#rename-name', '  ')
+  await page.click('#rename-form .primary')
+  assert.match(await page.innerText('#rename-error'), /1~60/)
+  await page.click('#rename-cancel')
+  assert.equal(await page.innerText('#ctx-room'), '예배당')
+  // SPEC-006-AC59 구버전에서 식별자 오류가 나도 전체 저장으로 편집 내용을 덮어쓰지 않는다.
+  for (const [kind, collection, label] of [['room', 'rooms', '공간'], ['profile', 'profiles', '예배 프로필']]) {
+    await page.route('**/api/store/' + collection + '/*/name', route =>
+      route.fulfill({ status: 400, json: { error: label + ' 식별자가 올바르지 않습니다.' } }), { times: 1 })
+    await menu(kind + '-rename')
+    await page.fill('#rename-name', '변경 시도')
+    await page.click('#rename-form .primary')
+    await page.locator('#rename-error').filter({ hasText: '다시 실행' }).waitFor()
+    assert.equal(await page.inputValue('#rename-name'), '변경 시도')
+    await page.click('#rename-cancel')
+  }
+  await rename('room', '  본당  ')
+  await rename('profile', '주일 1부')
+  const { rooms, profiles } = getStore()
+  assert.deepEqual(Object.keys(rooms), [rid])
+  assert.deepEqual(Object.keys(profiles), [pid])
+  assert.equal(rooms[rid].room.name, '본당')
+  assert.equal(rooms[rid].room.width, 18)
+  assert.equal(profiles[pid].name, '주일 1부')
+  assert.equal(profiles[pid].roomId, rid)
+  assert.equal(profiles[pid].settings.x32.ip, '192.168.0.2')
+  assert.equal(await page.inputValue('#width'), '20')
+  assert.equal(await page.inputValue('#x32'), '192.168.0.3')
+  assert.match(await page.innerText('#footer-status'), /배치 미저장.*프로필 미저장/)
+  assert.equal(await page.innerText('#ctx-profile'), '주일 1부')
+  assert.equal(await page.textContent('#profile-room option:checked'), '본당')
+  await menu('ctx-room-save')
+  await page.locator('#global-status').filter({hasText:'저장 완료'}).waitFor()
+  await menu('ctx-profile-save')
+  await page.locator('#global-status').filter({hasText:'저장 완료'}).waitFor()
+  assert.doesNotMatch(await page.innerText('#footer-status'), /미저장/)
+  assert.equal(rooms[rid].room.width, 20)
+  assert.equal(profiles[pid].settings.x32.ip, '192.168.0.3')
 })

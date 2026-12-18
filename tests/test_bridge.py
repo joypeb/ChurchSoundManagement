@@ -266,6 +266,17 @@ class BridgeTest(unittest.TestCase):
             self.assertEqual(p2['x32'], {'ip': '192.168.0.2'})
             self.assertNotIn('level', p2['channels'][0])
 
+            # SPEC-006-AC59 이름 변경은 저장본의 다른 값과 선택 상태를 보존한다.
+            for path in ('/api/store/rooms/room-a/name', '/api/store/profiles/p2/name'):
+                self.assertEqual(req('PUT', path, token=None, body={'name': '변경'})[0], 401)
+                for name in ('  ', '가' * 61, None):
+                    self.assertEqual(req('PUT', path, body={'name': name})[0], 400)
+                self.assertEqual(req('PUT', path, body={'name': ' 변경 '})[0], 200)
+            self.assertEqual(req('PUT', '/api/store/rooms/missing/name', body={'name': '변경'})[0], 404)
+            disk['rooms']['room-a']['room']['name'] = '변경'
+            disk['profiles']['p2']['name'] = '변경'
+            self.assertEqual(json.loads(store_path.read_text(encoding='utf-8')), disk)
+
             # SPEC-003-AC16: reject invalid room & invalid profile while preserving existing store
             bad_room_self_intersect = {
                 'name': '교차',

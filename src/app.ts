@@ -24,6 +24,43 @@ const prevBtn = document.getElementById('prev-step') as HTMLButtonElement
 const nextBtn = document.getElementById('next-step') as HTMLButtonElement
 const footerStatus = document.getElementById('footer-status')!
 
+const themeToggle = document.getElementById('theme-toggle')!
+const themeKey = 'worship-theme-v1'
+function applyTheme(light: boolean) {
+  document.body.classList.toggle('light', light)
+  themeToggle.textContent = light ? '다크 스튜디오로 전환' : '라이트 모드로 전환'
+}
+applyTheme(false)
+try {
+  applyTheme(localStorage.getItem(themeKey) === 'light')
+} catch {
+  // 브라우저가 저장소 접근을 제한해도 기본 테마로 시작한다.
+}
+themeToggle.onclick = () => {
+  applyTheme(!document.body.classList.contains('light'))
+  try {
+    localStorage.setItem(themeKey, document.body.classList.contains('light') ? 'light' : 'dark')
+  } catch {
+    notify('테마를 이 브라우저에 저장할 수 없습니다.')
+  }
+}
+
+for (const pop of document.querySelectorAll<HTMLElement>('[popover]')) {
+  pop.onclick = (e) => {
+    if ((e.target as Element).closest('button:not(#theme-toggle)')) pop.hidePopover()
+  }
+  pop.onchange = () => pop.hidePopover()
+}
+
+let noticeTimer: number
+function notify(text: string) {
+  const status = document.getElementById('global-status')!
+  status.textContent = text
+  clearTimeout(noticeTimer)
+  noticeTimer = window.setTimeout(() => (status.textContent = ''), 5000)
+}
+
+const mainPair = document.getElementById('main-pair')!
 let role: 'local' | 'remote' | null = null
 let tablet = false
 const pair = document.getElementById('pair')!
@@ -33,17 +70,23 @@ function invalidateAuth() {
   role = null
   setSession(0)
   inputs.resetSession()
-  pair.hidden = shutdown.hidden = true
+  mainPair.hidden = pair.hidden = shutdown.hidden = true
   dialog.close()
   ;(document.getElementById('profile-save-as-dialog') as HTMLDialogElement | null)?.close()
-  inputs.setAuthMessage(tablet ? '인증 필요. 새 창에서 태블릿을 연결한 뒤 장치 조회를 누르세요.' :
-    '인증 필요. 방송 PC에서 예배음향 시작을 다시 실행하세요.', 'warn')
+  inputs.setAuthMessage(
+    tablet
+      ? '인증 필요. 새 창에서 태블릿을 연결한 뒤 장치 조회를 누르세요.'
+      : '인증 필요. 방송 PC에서 예배음향 시작을 다시 실행하세요.',
+    'warn',
+  )
   authGen++
   storeAbort?.abort()
   storeAbort = null
 }
 
 const editor = initEditor({
+  notify,
+  onStoreError: (text) => inputs.setAuthMessage(text, 'err'),
   onStoreUpdated(store) {
     inputs.applyStore(store, false)
     updateSummaries()
@@ -62,6 +105,8 @@ const sound = initSound({
 })
 
 const inputs = initInputs({
+  notify,
+  getCurrentRoomId: editor.getCurrentRoomId,
   getAuthGen: () => authGen,
   authenticated: () => !!role,
   sound,
@@ -99,28 +144,73 @@ const inputs = initInputs({
   onStateChange: updateSummaries,
 })
 
+const renameDialog = document.querySelector<HTMLDialogElement>('#rename-dialog')!
+const renameName = document.querySelector<HTMLInputElement>('#rename-name')!
+const renameError = document.getElementById('rename-error')!
+const renameSubmit = renameDialog.querySelector<HTMLButtonElement>('.primary')!
+const renameCancel = document.getElementById('rename-cancel') as HTMLButtonElement
+renameCancel.onclick = () => renameDialog.close()
+renameDialog.oncancel = e => {
+  if (renameSubmit.disabled) e.preventDefault()
+}
+function openRename(target: 'room' | 'profile') {
+  const isRoom = target === 'room'
+  const saved = isRoom ? !!editor.getCurrentRoomId() : !!inputs.getCurrentProfileId()
+  document.getElementById('rename-title')!.textContent = isRoom ? '공간 이름 변경' : '예배 프로필 이름 변경'
+  document.getElementById('rename-hint')!.textContent = saved
+    ? '이름만 저장합니다. 다른 편집 내용은 미저장 상태로 유지됩니다.'
+    : '이름을 변경한 뒤 왼쪽 위 메뉴에서 저장하세요.'
+  renameName.value = isRoom ? editor.getRoomName() : inputs.getProfileName()
+  renameError.textContent = ''
+  renameDialog.showModal()
+  renameName.select()
+  renameDialog.querySelector('form')!.onsubmit = async e => {
+    e.preventDefault()
+    const name = renameName.value.trim()
+    if (!name || [...name].length > 60) {
+      renameError.textContent = '이름은 1~60자로 입력하세요.'
+      return
+    }
+    renameSubmit.disabled = renameCancel.disabled = true
+    try {
+      await (isRoom ? editor : inputs).rename(name)
+      renameDialog.close()
+    } catch (error) {
+      if (error instanceof StoreError && error.status === 401) invalidateAuth()
+      const msg = error instanceof Error ? error.message : '이름 변경에 실패했습니다.'
+      if (error instanceof StoreError && error.status >= 500) inputs.setAuthMessage(msg,'err')
+      renameError.textContent = msg
+      notify(msg)
+    } finally {
+      renameSubmit.disabled = renameCancel.disabled = false
+    }
+  }
+}
+document.getElementById('room-rename')!.onclick = () => openRename('room')
+document.getElementById('profile-rename')!.onclick = () => openRename('profile')
+
 function updateSummaries() {
   if (!ready) return
   const roomName = editor.getRoomName()
   const profileName = inputs.getProfileName()
   const conn = inputs.getConnectionSummary()
 
-  document.getElementById('step-meta-room')!.textContent = roomName
-  document.getElementById('step-meta-devices')!.textContent = `${profileName} · 연결 ${conn.connected}/${conn.total}`
-  const soundSummary = sound.getStepSummary()
-  const soundMeta = document.getElementById('step-meta-sound')!
-  soundMeta.textContent = soundSummary
-  soundMeta.title = soundSummary
-  document.getElementById('header-summary')!.textContent = `${roomName} · ${profileName} · 연결 ${conn.connected}/${conn.total}`
+  const cc = document.getElementById('cc-btn')!
+  document.getElementById('cc-summary')!.textContent = `연결 ${conn.connected}/${conn.total}`
+  cc.dataset.connected = String(conn.connected)
+  document.getElementById('main-sound')!.textContent = sound.getDashboardSummary()
 
   for (const el of document.querySelectorAll('[data-summary="room"]')) el.textContent = roomName
   for (const el of document.querySelectorAll('[data-summary="profile"]')) el.textContent = profileName
   for (const el of document.querySelectorAll('[data-summary="connection"]')) el.textContent = conn.text
 
   const idx = STEPS.findIndex((s) => s.id === currentStep)
-  const dirtyFlags = [editor.isDirty() ? '배치 미저장' : '', inputs.isDirty() ? '프로필 미저장' : ''].filter(Boolean)
+  const dirtyFlags = [editor.isDirty() ? '배치 미저장' : '', inputs.isDirty() ? '프로필 미저장' : ''].filter(
+    Boolean,
+  )
   footerStatus.textContent =
-    `${idx + 1} / ${STEPS.length} · ${STEPS[idx].label}` + (dirtyFlags.length ? ` (${dirtyFlags.join(' · ')})` : '')
+    `${idx + 1} / ${STEPS.length} · ${STEPS[idx].label}` +
+    (dirtyFlags.length ? ` (${dirtyFlags.join(' · ')})` : '')
 }
 
 function setStep(next: StepId) {
@@ -133,6 +223,10 @@ function setStep(next: StepId) {
   for (const view of stepViews) {
     view.hidden = view.dataset.view !== next
   }
+  document.getElementById('room-save')!.hidden = next !== 'room'
+  document.getElementById('save')!.hidden = next !== 'devices'
+  document.getElementById('sound-save')!.hidden = next !== 'sound'
+  window.scrollTo(0, 0)
   prevBtn.disabled = idx === 0
   prevBtn.textContent = idx > 0 ? `← 이전: ${STEPS[idx - 1].label}` : '← 이전 단계'
   nextBtn.disabled = idx === STEPS.length - 1
@@ -141,7 +235,7 @@ function setStep(next: StepId) {
   updateSummaries()
 }
 
-for (const btn of stepButtons) {
+for (const btn of document.querySelectorAll<HTMLButtonElement>('button[data-step]')) {
   btn.onclick = () => setStep(btn.dataset.step as StepId)
 }
 prevBtn.onclick = () => {
@@ -192,7 +286,7 @@ async function connect() {
     role = current
     tablet = current === 'remote'
     setSession(gen)
-    pair.hidden = shutdown.hidden = role !== 'local'
+    mainPair.hidden = pair.hidden = shutdown.hidden = role !== 'local'
     inputs.setAuthMessage('방송 PC의 입력 장치를 확인하고 있습니다.', 'warn')
     await inputs.discover()
   } catch {
@@ -239,14 +333,15 @@ async function showCode(renew: boolean) {
     draw()
     document.getElementById('pin')!.textContent = result.pin
     details.hidden = false
-    message.textContent = 'QR 코드를 스캔하거나 아래 주소에서 PIN을 입력하세요. 발급 후 5분 안에 한 대만 연결할 수 있습니다.'
+    message.textContent =
+      'QR 코드를 스캔하거나 아래 주소에서 PIN을 입력하세요. 발급 후 5분 안에 한 대만 연결할 수 있습니다.'
   } catch {
     message.textContent = '코드를 가져오지 못했습니다. 방송 PC의 연결을 확인하세요.'
   } finally {
     renewButton.disabled = false
   }
 }
-pair.onclick = () => {
+mainPair.onclick = pair.onclick = () => {
   dialog.showModal()
   void showCode(false)
 }
@@ -260,11 +355,12 @@ document.getElementById('revoke')!.onclick = async () => {
   }
 }
 shutdown.onclick = async () => {
-  if (!confirm('저장하지 않은 편집 내용이 사라지고 모든 태블릿 연결이 종료됩니다. 프로그램을 종료할까요?')) return
+  if (!confirm('저장하지 않은 편집 내용이 사라지고 모든 태블릿 연결이 종료됩니다. 프로그램을 종료할까요?'))
+    return
   try {
     await post('shutdown')
     for (let i = 0; i < 30; i++) {
-      await new Promise(resolve => setTimeout(resolve, 150))
+      await new Promise((resolve) => setTimeout(resolve, 150))
       try {
         await fetch('/api/session')
       } catch {
