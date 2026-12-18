@@ -30,6 +30,30 @@ ROLES = {
     '미할당', '리드 보컬', '서브 보컬', '어쿠스틱 기타', '일렉 기타',
     '베이스', '피아노', '세컨 피아노', '드럼', '기타 입력',
 }
+SOUND_AXES = {
+    'tone': ('따뜻하게', '균형', '선명하게'),
+    'space': ('깔끔·건조', '자연스럽게', '넓고 풍성하게'),
+    'balance': ('보컬 중심', '보컬·악기 조화', '밴드 에너지'),
+    'dynamics': ('일정·안정적', '자연스럽게', '강약 살리기'),
+}
+SOUND_STYLES = {
+    '예배 균형형': {'tone': '균형', 'space': '자연스럽게', 'balance': '보컬 중심', 'dynamics': '자연스럽게'},
+    '따뜻하고 부드러운 소리': {'tone': '따뜻하게', 'space': '자연스럽게', 'balance': '보컬 중심', 'dynamics': '일정·안정적'},
+    '선명하고 또렷한 소리': {'tone': '선명하게', 'space': '깔끔·건조', 'balance': '보컬 중심', 'dynamics': '일정·안정적'},
+    '음원·라이브 워십형': {'tone': '균형', 'space': '넓고 풍성하게', 'balance': '보컬·악기 조화', 'dynamics': '일정·안정적'},
+    '어쿠스틱·잔잔한 예배형': {'tone': '따뜻하게', 'space': '자연스럽게', 'balance': '보컬·악기 조화', 'dynamics': '강약 살리기'},
+}
+CUSTOM_SOUND_STYLE = '직접 설정'
+SOUND_SYMPTOMS = (
+    '큰 소리에서 무전기처럼 들림',
+    '소리가 먹먹하고 답답함',
+    '울림이 과해 가사가 뭉개짐',
+    '소리가 건조하고 뻣뻣함',
+    '고음이 날카롭고 귀가 피곤함',
+    '보컬이 악기에 묻힘',
+    '음량 편차가 커서 듣기 불편함',
+)
+SOUND_SYMPTOM_INDEX = {s: i for i, s in enumerate(SOUND_SYMPTOMS)}
 STATIC_FILES = {
     '/': ('index.html', 'text/html; charset=utf-8'),
     '/index.html': ('index.html', 'text/html; charset=utf-8'),
@@ -40,6 +64,7 @@ STATIC_FILES = {
     '/dist/editor.js': ('dist/editor.js', 'text/javascript; charset=utf-8'),
     '/dist/inputs.js': ('dist/inputs.js', 'text/javascript; charset=utf-8'),
     '/dist/model.js': ('dist/model.js', 'text/javascript; charset=utf-8'),
+    '/dist/sound.js': ('dist/sound.js', 'text/javascript; charset=utf-8'),
     '/dist/store.js': ('dist/store.js', 'text/javascript; charset=utf-8'),
 }
 EPS = 1e-10
@@ -231,7 +256,72 @@ def validate_settings(s):
     }
 
 
-def validate_profile(entry_id, data):
+def default_path_sound_goal():
+    return {
+        'style': '예배 균형형',
+        'axes': dict(SOUND_STYLES['예배 균형형']),
+        'symptoms': [],
+        'memo': '',
+    }
+
+
+def default_sound_goal():
+    return {'hall': default_path_sound_goal(), 'online': default_path_sound_goal()}
+
+
+def validate_path_sound_goal(path_label, goal):
+    if not isinstance(goal, dict):
+        raise ValueError(f'{path_label} 소리 목표 형식이 올바르지 않습니다.')
+    for key in ('style', 'axes', 'symptoms', 'memo'):
+        if key not in goal:
+            raise ValueError(f'{path_label} 소리 목표에 필수 항목({key})이 누락되었습니다.')
+    style = goal['style']
+    if not isinstance(style, str) or (style not in SOUND_STYLES and style != CUSTOM_SOUND_STYLE):
+        raise ValueError(f'{path_label} 대표 사운드 형식이 올바르지 않습니다.')
+    raw_axes = goal['axes']
+    if not isinstance(raw_axes, dict):
+        raise ValueError(f'{path_label} 세부 조절 축 형식이 올바르지 않습니다.')
+    clean_axes = {}
+    for axis_key, allowed in SOUND_AXES.items():
+        if axis_key not in raw_axes or not isinstance(raw_axes[axis_key], str) or raw_axes[axis_key] not in allowed:
+            raise ValueError(f'{path_label} 세부 조절 축({axis_key}) 값이 올바르지 않습니다.')
+        clean_axes[axis_key] = raw_axes[axis_key]
+    matched_style = next((name for name, preset in SOUND_STYLES.items() if preset == clean_axes), None)
+    if style == CUSTOM_SOUND_STYLE:
+        if matched_style is not None:
+            raise ValueError(f'{path_label} 세부 조절 축이 대표 사운드 형식({matched_style})과 일치합니다.')
+    elif SOUND_STYLES[style] != clean_axes:
+        raise ValueError(f'{path_label} 대표 사운드 형식과 세부 조절 축이 일치하지 않습니다.')
+    raw_symptoms = goal['symptoms']
+    if not isinstance(raw_symptoms, list):
+        raise ValueError(f'{path_label} 피하고 싶은 증상 형식이 올바르지 않습니다.')
+    seen = set()
+    for item in raw_symptoms:
+        if not isinstance(item, str) or item not in SOUND_SYMPTOM_INDEX:
+            raise ValueError(f'{path_label} 피하고 싶은 증상 항목이 올바르지 않습니다.')
+        if item in seen:
+            raise ValueError(f'{path_label} 피하고 싶은 증상에 중복 항목이 있습니다.')
+        seen.add(item)
+    clean_symptoms = sorted(raw_symptoms, key=SOUND_SYMPTOM_INDEX.__getitem__)
+    raw_memo = goal['memo']
+    if not isinstance(raw_memo, str):
+        raise ValueError(f'{path_label} 자유 메모 형식이 올바르지 않습니다.')
+    clean_memo = raw_memo.replace('\r\n', '\n').replace('\r', '\n').strip()
+    if len(clean_memo) > 200:
+        raise ValueError(f'{path_label} 자유 메모는 200자 이하로 입력하세요.')
+    return {'style': style, 'axes': clean_axes, 'symptoms': clean_symptoms, 'memo': clean_memo}
+
+
+def validate_sound_goal(sg):
+    if not isinstance(sg, dict) or 'hall' not in sg or 'online' not in sg:
+        raise ValueError('소리 목표에 현장과 온라인 설정이 모두 필요합니다.')
+    return {
+        'hall': validate_path_sound_goal('현장', sg['hall']),
+        'online': validate_path_sound_goal('온라인', sg['online']),
+    }
+
+
+def validate_profile(entry_id, data, allow_missing_sound_goal=False):
     if not isinstance(data, dict):
         raise ValueError('예배 프로필 형식이 올바르지 않습니다.')
     raw_name = data.get('name')
@@ -245,7 +335,20 @@ def validate_profile(entry_id, data):
         if not isinstance(room_id, str) or not ID_RE.fullmatch(room_id):
             raise ValueError('연결 공간 식별자가 올바르지 않습니다.')
     settings = validate_settings(data.get('settings'))
-    return {'id': entry_id, 'name': name, 'roomId': room_id, 'settings': settings}
+    if 'soundGoal' not in data:
+        if allow_missing_sound_goal:
+            sound_goal = default_sound_goal()
+        else:
+            raise ValueError('소리 목표를 입력하세요.')
+    else:
+        sound_goal = validate_sound_goal(data['soundGoal'])
+    return {
+        'id': entry_id,
+        'name': name,
+        'roomId': room_id,
+        'settings': settings,
+        'soundGoal': sound_goal,
+    }
 
 
 def _empty_store():
@@ -277,7 +380,7 @@ def load_store():
             entry = raw_profiles[pid]
             if not isinstance(entry, dict) or entry.get('id') != pid:
                 raise ValueError('예배 프로필 항목 형식이 올바르지 않습니다.')
-            profiles[pid] = validate_profile(pid, entry)
+            profiles[pid] = validate_profile(pid, entry, allow_missing_sound_goal=True)
         last_room = raw_state.get('lastRoomId')
         last_profile = raw_state.get('lastProfileId')
         for val in (last_room, last_profile):

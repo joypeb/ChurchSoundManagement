@@ -29,6 +29,7 @@ async function setup(t) {
       }
       const id = path.slice('/api/store/profiles/'.length)
       const body = req.postDataJSON()
+      if (!body.soundGoal) return route.fulfill({ status: 400, json: { error: '소리 목표를 입력하세요.' } })
       store.profiles[id] = {
         id,
         name: body.name,
@@ -39,6 +40,7 @@ async function setup(t) {
           mic: { device: body.settings.mic.device },
           channels: body.settings.channels,
         },
+        soundGoal: body.soundGoal,
       }
       store.state.lastProfileId = id
       return route.fulfill({ json: store })

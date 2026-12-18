@@ -1,6 +1,6 @@
 # SPEC-005: 원하는 소리 목표 설정
 
-- 상태: 리뷰중
+- 상태: 완료됨
 - 선행 아이디어: [원하는 소리 목표 설정 (3단계)](../../ideas/2026-12-17_sound-goal.md)
 - 관련 문서: [adr.md](./adr.md) | [plan.md](./plan.md) | [review.md](./review.md) | [glossary.md](../../domain/glossary.md)
 

@@ -59,7 +59,8 @@ body {
 
 button,
 input,
-select {
+select,
+textarea {
   font: inherit;
   color: inherit;
   min-width: 44px;
@@ -105,6 +106,7 @@ button:disabled {
 button:focus-visible,
 input:focus-visible,
 select:focus-visible,
+textarea:focus-visible,
 summary:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
@@ -798,6 +800,163 @@ nav[aria-label='배치 추가'] button::before {
   white-space: nowrap;
 }
 
+/* Step 3: Sound Goal */
+.sound-bar {
+  align-items: center;
+}
+
+#sound-note {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--muted);
+  margin-left: auto;
+}
+
+#sound-note.sound-status-ok {
+  color: var(--good-ink);
+}
+
+#sound-note.sound-status-warn {
+  color: var(--warn-ink);
+}
+
+#sound-note.sound-status-err {
+  color: var(--bad-ink);
+}
+
+.sound-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.sound-card {
+  padding: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+}
+
+.sound-card-head h2 {
+  margin: 4px 0 0;
+  font-size: 18px;
+}
+
+.sound-group {
+  border: 0;
+  padding: 0;
+  margin: 0;
+  min-width: 0;
+}
+
+.sound-group legend,
+.memo-head label {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--muted);
+  margin-bottom: 8px;
+  padding: 0;
+}
+
+.sound-styles {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.sound-style-btn,
+.axis-btn,
+.symptom-btn {
+  font-size: 14px;
+  font-weight: 600;
+  text-align: center;
+  white-space: normal;
+  line-height: 1.3;
+  min-width: 44px;
+  min-height: 44px;
+}
+
+.sound-style-btn[aria-pressed='true'],
+.axis-btn[aria-pressed='true'],
+.symptom-btn[aria-pressed='true'] {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.sound-style-custom[aria-pressed='true'] {
+  opacity: 1;
+  background: var(--info-bg);
+  border-color: var(--accent);
+  color: var(--info-ink);
+  border-style: dashed;
+}
+
+.sound-axes {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.axis-options {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.symptom-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.symptom-btn {
+  flex: 0 1 auto;
+  padding: 9px 12px;
+  font-weight: 500;
+}
+
+.memo-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+.memo-head label {
+  margin-bottom: 0;
+}
+
+.memo-counter {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.memo-counter.over {
+  color: var(--bad-ink);
+}
+
+.sound-memo {
+  display: block;
+  width: 100%;
+  resize: vertical;
+  min-height: 92px;
+  line-height: 1.5;
+}
+
+.sound-memo[aria-invalid='true'] {
+  border-color: var(--bad-ink);
+}
+
+.dialog-error {
+  color: var(--bad-ink);
+  display: block;
+  min-height: 18px;
+}
+
 /* Step 3 & 4 Summary Cards */
 .summary-grid {
   display: grid;
@@ -907,7 +1066,8 @@ dialog .row {
     grid-template-columns: repeat(4, minmax(0, 1fr));
     flex-basis: 100%;
   }
-  .summary-grid {
+  .summary-grid,
+  .sound-grid {
     grid-template-columns: 1fr;
   }
 }

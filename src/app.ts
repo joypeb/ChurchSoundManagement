@@ -1,6 +1,7 @@
 import { qrPath } from './qr.js'
 import { initEditor } from './editor.js'
 import { initInputs } from './inputs.js'
+import { initSound } from './sound.js'
 import { StoreError, fetchStore, setSession } from './store.js'
 
 const STEPS = [
@@ -34,6 +35,7 @@ function invalidateAuth() {
   inputs.resetSession()
   pair.hidden = shutdown.hidden = true
   dialog.close()
+  ;(document.getElementById('profile-save-as-dialog') as HTMLDialogElement | null)?.close()
   inputs.setAuthMessage(tablet ? '인증 필요. 새 창에서 태블릿을 연결한 뒤 장치 조회를 누르세요.' :
     '인증 필요. 방송 PC에서 예배음향 시작을 다시 실행하세요.', 'warn')
   authGen++
@@ -52,9 +54,17 @@ const editor = initEditor({
   onStateChange: updateSummaries,
 })
 
+const sound = initSound({
+  onChange: updateSummaries,
+  onSave: () => inputs.saveFromSound(),
+  onSaveAs: () => inputs.saveAsFromSound(),
+  onGoDevices: () => setStep('devices'),
+})
+
 const inputs = initInputs({
   getAuthGen: () => authGen,
   authenticated: () => !!role,
+  sound,
   onAuthExpired() {
     invalidateAuth()
   },
@@ -97,6 +107,10 @@ function updateSummaries() {
 
   document.getElementById('step-meta-room')!.textContent = roomName
   document.getElementById('step-meta-devices')!.textContent = `${profileName} · 연결 ${conn.connected}/${conn.total}`
+  const soundSummary = sound.getStepSummary()
+  const soundMeta = document.getElementById('step-meta-sound')!
+  soundMeta.textContent = soundSummary
+  soundMeta.title = soundSummary
   document.getElementById('header-summary')!.textContent = `${roomName} · ${profileName} · 연결 ${conn.connected}/${conn.total}`
 
   for (const el of document.querySelectorAll('[data-summary="room"]')) el.textContent = roomName

@@ -8,7 +8,7 @@ import { chromium } from 'playwright'
 const server = createServer(async ({ url }, response) => {
   const path = url === '/' || url === '/inputs.html' ? 'index.html' : url.slice(1)
   if (
-    !['index.html', 'app.css', 'dist/app.js', 'dist/qr.js', 'dist/editor.js', 'dist/inputs.js', 'dist/model.js', 'dist/store.js'].includes(
+    !['index.html', 'app.css', 'dist/app.js', 'dist/qr.js', 'dist/editor.js', 'dist/inputs.js', 'dist/model.js', 'dist/sound.js', 'dist/store.js'].includes(
       path,
     )
   ) {

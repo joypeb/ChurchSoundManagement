@@ -101,7 +101,14 @@ async function createApp(t, initialStore, opts = {}) {
       }
       const id = decodeURIComponent(path.slice('/api/store/profiles/'.length))
       const body = req.postDataJSON()
-      store.profiles[id] = { id, name: body.name.trim(), roomId: body.roomId ?? null, settings: body.settings }
+      if (!body.soundGoal) return route.fulfill({ status: 400, json: { error: '소리 목표를 입력하세요.' } })
+      store.profiles[id] = {
+        id,
+        name: body.name.trim(),
+        roomId: body.roomId ?? null,
+        settings: body.settings,
+        soundGoal: body.soundGoal,
+      }
       if (body.select !== false) store.state.lastProfileId = id
       return route.fulfill({ json: store })
     }
@@ -600,7 +607,7 @@ test('SPEC-003-AC27 PC(1280x800)와 태블릿(768x1024) 모든 단계 버튼·�
       await page.click(`#step-nav [data-step="${step}"]`)
       const offenders = await page.evaluate(() => {
         const bad = []
-        for (const el of document.querySelectorAll('button, input, select')) {
+        for (const el of document.querySelectorAll('button, input, select, textarea')) {
           const rect = el.getBoundingClientRect()
           if (rect.width === 0 && rect.height === 0) continue
           if (rect.width < 43.5 || rect.height < 43.5) {
