@@ -627,6 +627,7 @@ export function initInputs(ctx: InputsContext): InputsApi {
   }
 
   el('ctx-profile-save').onclick = el('save').onclick = () => {
+    if (!el('step-sound').hidden) return saveFromSound()
     const targetId = currentProfileId && profilesMap[currentProfileId] ? currentProfileId : newId('profile')
     void saveProfile(targetId, profileName.value)
   }

@@ -1701,7 +1701,7 @@
 
         row.innerHTML = `
           <span class="ch-id">${c.ch}</span>
-          <input class="ch-name-input" value="${c.name}" placeholder="입력 이름" aria-label="${c.ch} 입력 이름" />
+          <input class="ch-name-input" placeholder="입력 이름" aria-label="${c.ch} 입력 이름" />
           <div class="meter-cell"><div class="meter-track"><div class="meter-fill" id="m-${i}" style="width:${c.pct}%"></div></div></div>
           <span class="ch-db num ${c.pct === 0 ? 'off' : ''}" id="db-${i}">${dbText}</span>
           <select class="role-select ${isUnassigned ? 'unassigned' : ''}" aria-label="${c.ch} 역할">
@@ -1709,7 +1709,9 @@
           </select>
         `;
 
-        row.querySelector('.ch-name-input').oninput = (e) => { c.name = e.target.value; };
+        const nameInput = row.querySelector('.ch-name-input');
+        nameInput.value = c.name;
+        nameInput.oninput = () => { c.name = nameInput.value; };
         const sel = row.querySelector('.role-select');
         sel.onchange = () => {
           c.role = sel.value;

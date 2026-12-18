@@ -191,6 +191,13 @@ test('SPEC-005-AC1 SPEC-005-AC2 SPEC-005-AC3 SPEC-005-AC4 SPEC-005-AC5 SPEC-005-
 test('SPEC-005-AC11 SPEC-005-AC17 SPEC-005-AC18 SPEC-005-AC19 SPEC-005-AC20 SPEC-005-AC21 SPEC-005-AC22 SPEC-005-AC26 SPEC-005-AC32 SPEC-005-AC33 SPEC-005-AC34 SPEC-005-AC40 SPEC-005-AC42 통합 저장·새 저장·복제·검증·연결 상태 유지', async (t) => {
   const { page, calls, hooks, getStore } = await createApp(t)
 
+  // SPEC-006-AC28 SPEC-006-AC58 두 저장 위치에서 같은 장비 체크 안내를 제공한다.
+  await page.click('#step-nav [data-step="sound"]')
+  await page.click('#ctx-btn')
+  await page.click('#ctx-profile-save')
+  assert.ok(await page.isVisible('#sound-go-devices'))
+  await page.click('#sound-go-devices')
+
   // AC21: 2단계 입력 설정이 미완성일 때 3단계 저장 거부 + 장비 체크 이동 안내
   await page.click('#step-nav [data-step="sound"]')
   await page.click('#sound-save')
@@ -219,6 +226,11 @@ test('SPEC-005-AC11 SPEC-005-AC17 SPEC-005-AC18 SPEC-005-AC19 SPEC-005-AC20 SPEC
   // SPEC-006-AC26 미선택 저장 및 200자 이모지 허용
   await page.fill('#sound-memo-hall', '🎵' + '가'.repeat(199))
   assert.equal(await page.innerText('#sound-memo-count-hall'), '200 / 200')
+  await page.click('#ctx-btn')
+  await page.click('#ctx-profile-save')
+  assert.ok(await page.isVisible('#profile-save-as-dialog'))
+  await page.click('#profile-save-as-cancel')
+  assert.equal(Object.keys(getStore().profiles).length, 0)
   await page.click('#sound-save')
   assert.ok(await page.isVisible('#profile-save-as-dialog'))
   for (const badName of ['   ', '가'.repeat(61)]) {
