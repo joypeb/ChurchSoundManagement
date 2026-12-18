@@ -9,6 +9,7 @@
 | 경로 | 역할 | 파일명 규칙 | 템플릿 |
 |---|---|---|---|
 | `domain/` | 프로젝트 고유 용어(보편 언어)와 도메인 불변식 | `glossary.md`, `rules.md` | 직접 갱신 |
+| `DESIGN-apple.md` | 프로젝트 공통 UI/UX 디자인 기준 (Apple Design System) | `DESIGN-apple.md` | 직접 갱신 |
 | `ideas/` | 아이디어 초안 및 검증 기록 | `YYYY-MM-DD_<slug>.md` | `_templates/idea.md` |
 | `specs/` | 개발 기준 문서(SDD) 허브 | `NNN_<english-slug>/` (`spec.md`, `adr.md`, `plan.md`, `review.md`) | `_templates/spec.md`, `adr.md`, `plan.md`, `review.md` |
 | `reports/` | 작업 완료 후 로직 이해 리포트 및 퀴즈 5개 | `SPEC-NNN_<english-slug>.md` | `_templates/report.md` |
@@ -41,8 +42,9 @@
 작업 시작 시 컨텍스트 낭비를 막기 위해 아래 순서를 따른다.
 
 1. `domain/glossary.md`, `domain/rules.md`를 먼저 읽는다.
-2. 작업 대상 `specs/NNN_<slug>/`의 `spec.md`, `adr.md`, `plan.md`를 읽는다.
-3. `history/`와 `ideas/`는 기본 읽기 대상에서 제외한다. 과거 맥락이나 결정 이유가 필요할 때만 `rg`로 검색한다.
+2. UI/UX 설계·스타일·레이아웃 작업 시 프로젝트 루트의 `DESIGN-apple.md`를 반드시 참고해 색상·타이포그래피·반경·컴포넌트 기준을 따른다.
+3. 작업 대상 `specs/NNN_<slug>/`의 `spec.md`, `adr.md`, `plan.md`를 읽는다.
+4. `history/`와 `ideas/`는 기본 읽기 대상에서 제외한다. 과거 맥락이나 결정 이유가 필요할 때만 `rg`로 검색한다.
 
 ```bash
 rg "SPEC-001"                      # 스펙·아이디어·과거 논의·테스트 전체 추적
