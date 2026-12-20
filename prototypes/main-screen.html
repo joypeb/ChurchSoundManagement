@@ -1,0 +1,3211 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>4. 메인화면 프로토타입 — 예배 음향 관리 (Apple Design)</title>
+  <style>
+    :root {
+      /* Exact DESIGN-apple.md Tokens (Dark Studio Default) */
+      --primary: #0066cc;
+      --primary-focus: #0071e3;
+      --primary-on-dark: #2997ff;
+
+      --surface-black: #000000;
+      --surface-tile-1: #272729;
+      --surface-tile-2: #2a2a2c;
+      --surface-tile-3: #252527;
+
+      --ink-light: #1d1d1f;
+      --ink-muted-80: #333333;
+      --ink-muted-48: #7a7a7a;
+      --canvas-white: #ffffff;
+      --canvas-parchment: #f5f5f7;
+      --surface-pearl: #fafafc;
+      --hairline-light: #e0e0e0;
+
+      --page-bg: var(--surface-black);
+      --nav-bg: rgba(0, 0, 0, 0.86);
+      --sticky-bg: rgba(29, 29, 31, 0.88);
+      --tile-bg: var(--surface-tile-1);
+      --tile-bg-alt: var(--surface-tile-2);
+      --tile-bg-recessed: var(--surface-tile-3);
+      --well-bg: #161617;
+      --popover-bg: #1d1d1f;
+
+      --text-primary: #ffffff;
+      --text-secondary: #cccccc;
+      --text-muted: #86868b;
+      --link: var(--primary-on-dark);
+      --hairline: rgba(255, 255, 255, 0.10);
+      --hairline-strong: rgba(255, 255, 255, 0.18);
+
+      --sig-good: #30d158;
+      --sig-good-bg: rgba(48, 209, 88, 0.14);
+      --sig-warn: #ff9f0a;
+      --sig-warn-bg: rgba(255, 159, 10, 0.14);
+      --sig-bad: #ff453a;
+      --sig-bad-bg: rgba(255, 69, 58, 0.14);
+      --sig-blue-bg: rgba(0, 102, 204, 0.22);
+
+      --rounded-sm: 8px;
+      --rounded-md: 11px;
+      --rounded-lg: 18px;
+      --rounded-pill: 9999px;
+
+      --font-display: "SF Pro Display", -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Pretendard", system-ui, sans-serif;
+      --font-text: "SF Pro Text", -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Pretendard", system-ui, sans-serif;
+      --font-mono: "SF Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+    }
+
+    body.light {
+      --page-bg: var(--canvas-parchment);
+      --nav-bg: rgba(245, 245, 247, 0.86);
+      --sticky-bg: rgba(245, 245, 247, 0.90);
+      --tile-bg: var(--canvas-white);
+      --tile-bg-alt: var(--surface-pearl);
+      --tile-bg-recessed: var(--canvas-parchment);
+      --well-bg: #eef0f3;
+      --popover-bg: var(--canvas-white);
+
+      --text-primary: var(--ink-light);
+      --text-secondary: var(--ink-muted-80);
+      --text-muted: var(--ink-muted-48);
+      --link: var(--primary);
+      --hairline: var(--hairline-light);
+      --hairline-strong: #c8c8cd;
+
+      --sig-good: #1f9d4c;
+      --sig-good-bg: rgba(31, 157, 76, 0.11);
+      --sig-warn: #c77700;
+      --sig-warn-bg: rgba(199, 119, 0, 0.11);
+      --sig-bad: #d72c22;
+      --sig-bad-bg: rgba(215, 44, 34, 0.10);
+      --sig-blue-bg: rgba(0, 102, 204, 0.10);
+    }
+
+    *, *::before, *::after { box-sizing: border-box; }
+
+    html, body {
+      margin: 0;
+      min-height: 100vh;
+      background: var(--page-bg);
+      color: var(--text-primary);
+      font-family: var(--font-text);
+      font-size: 14px;
+      line-height: 1.47;
+      letter-spacing: -0.224px;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    body {
+      display: flex;
+      flex-direction: column;
+      padding-bottom: 68px;
+      transition: background-color 0.2s ease, color 0.2s ease;
+    }
+
+    .num { font-variant-numeric: tabular-nums; }
+
+    :focus-visible {
+      outline: 2px solid var(--primary-focus);
+      outline-offset: 2px;
+    }
+
+    button {
+      font-family: inherit;
+      cursor: pointer;
+      transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease, transform 0.12s ease;
+    }
+    button:active:not(:disabled) { transform: scale(0.95); }
+    button:disabled { opacity: 0.42; cursor: not-allowed; }
+
+    /* ========== Top Fixed Bar (SPEC-006 Grammar) ========== */
+    .topbar {
+      position: sticky;
+      top: 0;
+      z-index: 50;
+      min-height: 56px;
+      padding: 8px 20px;
+      background: var(--nav-bg);
+      backdrop-filter: saturate(180%) blur(20px);
+      -webkit-backdrop-filter: saturate(180%) blur(20px);
+      border-bottom: 1px solid var(--hairline);
+      display: grid;
+      grid-template-columns: 1fr auto 1fr;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .tb-left, .tb-right { display: flex; align-items: center; gap: 10px; min-width: 0; }
+    .tb-right { justify-content: flex-end; }
+
+    .brand-mark {
+      width: 32px; height: 32px;
+      border-radius: var(--rounded-sm);
+      background: var(--tile-bg);
+      border: 1px solid var(--hairline);
+      display: grid; place-items: center; flex-shrink: 0;
+      font-weight: 600; font-size: 13px;
+    }
+
+    .util-btn {
+      min-height: 36px;
+      padding: 6px 12px;
+      border-radius: var(--rounded-sm);
+      background: var(--tile-bg);
+      border: 1px solid var(--hairline);
+      color: var(--text-primary);
+      font-size: 13px;
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      white-space: nowrap;
+    }
+    .util-btn:hover:not(:disabled) { border-color: var(--hairline-strong); background: var(--tile-bg-alt); }
+
+    .step-nav {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 4px;
+      border-radius: var(--rounded-pill);
+      background: var(--tile-bg-recessed);
+      border: 1px solid var(--hairline);
+    }
+    .step-tab {
+      min-height: 32px;
+      padding: 5px 12px;
+      border: none;
+      border-radius: var(--rounded-pill);
+      background: transparent;
+      color: var(--text-secondary);
+      font-size: 13px;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      white-space: nowrap;
+    }
+    .step-tab.active {
+      background: var(--primary);
+      color: #ffffff;
+      font-weight: 600;
+    }
+    .step-num {
+      width: 18px; height: 18px;
+      border-radius: 50%;
+      background: rgba(255,255,255,0.14);
+      display: grid; place-items: center;
+      font-size: 11px; font-weight: 600;
+    }
+    body.light .step-tab:not(.active) .step-num { background: rgba(0,0,0,0.08); }
+
+    /* ========== Buttons ========== */
+    .btn-primary {
+      min-height: 44px;
+      padding: 10px 20px;
+      border: none;
+      border-radius: var(--rounded-pill);
+      background: var(--primary);
+      color: #ffffff;
+      font-size: 14px;
+      font-weight: 600;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      white-space: nowrap;
+    }
+    .btn-primary:hover:not(:disabled) { background: var(--primary-focus); }
+
+    .btn-primary-sm {
+      min-height: 36px;
+      padding: 6px 15px;
+      border: none;
+      border-radius: var(--rounded-pill);
+      background: var(--primary);
+      color: #ffffff;
+      font-size: 13px;
+      font-weight: 600;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      white-space: nowrap;
+    }
+    .btn-primary-sm:hover:not(:disabled) { background: var(--primary-focus); }
+
+    .btn-secondary {
+      min-height: 44px;
+      padding: 10px 18px;
+      border-radius: var(--rounded-pill);
+      background: transparent;
+      border: 1px solid var(--hairline-strong);
+      color: var(--text-primary);
+      font-size: 14px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 7px;
+      white-space: nowrap;
+    }
+    .btn-secondary:hover:not(:disabled) { background: var(--tile-bg-alt); }
+
+    .btn-undo {
+      min-height: 36px;
+      padding: 6px 14px;
+      border-radius: var(--rounded-pill);
+      background: var(--sig-warn-bg);
+      border: 1px solid var(--sig-warn);
+      color: var(--sig-warn);
+      font-size: 13px;
+      font-weight: 600;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      white-space: nowrap;
+    }
+    .btn-undo:disabled {
+      background: transparent;
+      border-color: var(--hairline);
+      color: var(--text-muted);
+    }
+
+    .text-link {
+      background: none;
+      border: none;
+      padding: 4px 6px;
+      color: var(--link);
+      font-size: 13px;
+    }
+    .text-link:hover { text-decoration: underline; }
+
+    /* ========== Main Full-Width Shell ========== */
+    .main-shell {
+      flex: 1;
+      width: 100%;
+      padding: 14px 20px 24px;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+
+    /* ========== Compressed 1-Line Context & Action Strip ========== */
+    .context-strip {
+      width: 100%;
+      padding: 10px 16px;
+      border-radius: var(--rounded-lg);
+      background: var(--tile-bg);
+      border: 1px solid var(--hairline);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+      flex-wrap: wrap;
+    }
+
+    .ctx-group {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .ctx-label {
+      font-size: 12px;
+      color: var(--text-muted);
+      font-weight: 600;
+    }
+
+    .goal-pill {
+      padding: 4px 10px;
+      border-radius: var(--rounded-sm);
+      background: var(--well-bg);
+      border: 1px solid var(--hairline);
+      font-size: 13px;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .sig-chip {
+      min-height: 32px;
+      padding: 4px 10px;
+      border-radius: var(--rounded-pill);
+      background: var(--well-bg);
+      border: 1px solid var(--hairline);
+      color: var(--text-primary);
+      font-size: 12px;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .sig-chip:hover { border-color: var(--hairline-strong); }
+
+    .dot {
+      width: 8px; height: 8px;
+      border-radius: 50%;
+      display: inline-block;
+      flex-shrink: 0;
+    }
+    .dot.good { background: var(--sig-good); }
+    .dot.warn { background: var(--sig-warn); }
+    .dot.bad  { background: var(--sig-bad); }
+
+    /* ========== 12-Col Bento Grid Rows ========== */
+    .bento-grid {
+      display: grid;
+      grid-template-columns: repeat(12, minmax(0, 1fr));
+      gap: 16px;
+      align-items: stretch;
+    }
+
+    .tile {
+      background: var(--tile-bg);
+      border: 1px solid var(--hairline);
+      border-radius: var(--rounded-lg);
+      padding: 18px;
+      display: flex;
+      flex-direction: column;
+      min-height: 0;
+    }
+
+    /* Row 1: All Realtime State & Settings (3 + 5 + 4 = 12) */
+    .col-monitor { grid-column: span 3; }
+    .col-detail  { grid-column: span 5; }
+    .col-global  { grid-column: span 4; }
+
+    /* Row 2: AI Sound Proposals Full-Width (12) */
+    .col-ai      { grid-column: span 12; }
+
+    .tile-head {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 10px;
+      margin-bottom: 12px;
+      flex-wrap: wrap;
+    }
+    .eyebrow {
+      font-size: 12px;
+      color: var(--text-muted);
+      font-weight: 600;
+      margin-bottom: 2px;
+    }
+    .tile-title {
+      font-family: var(--font-display);
+      font-size: 20px;
+      font-weight: 600;
+      line-height: 1.2;
+      letter-spacing: -0.25px;
+      margin: 0;
+    }
+
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 2px 8px;
+      border-radius: var(--rounded-pill);
+      font-size: 11px;
+      font-weight: 600;
+      white-space: nowrap;
+    }
+    .badge.good    { background: var(--sig-good-bg); color: var(--sig-good); }
+    .badge.warn    { background: var(--sig-warn-bg); color: var(--sig-warn); }
+    .badge.bad     { background: var(--sig-bad-bg); color: var(--sig-bad); }
+    .badge.blue    { background: var(--sig-blue-bg); color: var(--link); }
+    .badge.neutral { background: var(--tile-bg-alt); color: var(--text-secondary); border: 1px solid var(--hairline); }
+
+    /* ========== ROW 1 · COL 1: Assigned Channels Realtime Monitor ========== */
+    .bus-strip {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 7px;
+      margin-bottom: 12px;
+    }
+    .bus-box {
+      width: 100%;
+      text-align: left;
+      padding: 8px 9px;
+      border-radius: var(--rounded-md);
+      background: var(--well-bg);
+      border: 1px solid var(--hairline);
+      color: var(--text-primary);
+    }
+    .bus-box:hover { border-color: var(--hairline-strong); }
+    .bus-box.selected { border: 2px solid var(--primary-focus); padding: 7px 8px; background: var(--tile-bg-alt); }
+    .bus-box.warn { border-color: var(--sig-warn); background: var(--sig-warn-bg); }
+    .bus-box.lost { border-color: var(--sig-bad); background: var(--sig-bad-bg); }
+    .bus-name { font-size: 11px; color: var(--text-muted); font-weight: 600; white-space: nowrap; }
+    .bus-val { font-family: var(--font-mono); font-size: 12px; font-weight: 600; margin-top: 2px; white-space: nowrap; }
+    .mini-meter {
+      height: 5px;
+      border-radius: var(--rounded-pill);
+      background: rgba(255,255,255,0.08);
+      overflow: hidden;
+      margin-top: 5px;
+    }
+    body.light .mini-meter { background: rgba(0,0,0,0.08); }
+    .mini-meter-fill {
+      height: 100%;
+      width: 50%;
+      background: var(--sig-good);
+      transition: width 0.14s linear, background-color 0.14s linear;
+    }
+
+    .ch-list {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+      max-height: 490px;
+      overflow-y: auto;
+      padding-right: 2px;
+    }
+    .ch-row {
+      width: 100%;
+      text-align: left;
+      padding: 9px 11px;
+      border-radius: var(--rounded-md);
+      background: var(--well-bg);
+      border: 1px solid var(--hairline);
+      color: var(--text-primary);
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+    .ch-row:hover { border-color: var(--hairline-strong); }
+    .ch-row.alert { border-color: var(--sig-warn); }
+    .ch-row.selected { border: 2px solid var(--primary-focus); padding: 8px 10px; background: var(--tile-bg-alt); }
+
+    .ch-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+    .ch-id-wrap { display: flex; align-items: center; gap: 6px; min-width: 0; }
+    .ch-num {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      font-weight: 600;
+      padding: 2px 6px;
+      border-radius: 5px;
+      background: var(--tile-bg-recessed);
+      color: var(--text-secondary);
+      flex-shrink: 0;
+    }
+    .ch-name { font-weight: 600; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .ch-role { font-size: 11.5px; color: var(--text-muted); white-space: nowrap; }
+
+    .ch-meter-row { display: grid; grid-template-columns: 1fr 68px; align-items: center; gap: 8px; }
+    .meter-track {
+      height: 6px;
+      border-radius: var(--rounded-pill);
+      background: rgba(255,255,255,0.08);
+      overflow: hidden;
+    }
+    body.light .meter-track { background: rgba(0,0,0,0.08); }
+    .meter-fill { height: 100%; border-radius: var(--rounded-pill); background: var(--sig-good); transition: width 0.14s linear; }
+    .ch-db {
+      font-family: var(--font-mono);
+      font-size: 11.5px;
+      color: var(--text-secondary);
+      text-align: right;
+      white-space: nowrap;
+    }
+
+    .ctx-right {
+      margin-left: auto;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+      justify-content: flex-end;
+    }
+    .ctx-divider {
+      width: 1px;
+      height: 22px;
+      background: var(--hairline-strong);
+    }
+
+    /* RTA live spectrum bars for USB Broadcast & UMIK-1 Detail */
+    .rta-wrap {
+      padding: 12px 12px 8px;
+      border-radius: var(--rounded-sm);
+      background: var(--tile-bg);
+      border: 1px solid var(--hairline);
+    }
+    .rta-bars {
+      height: 112px;
+      display: grid;
+      grid-template-columns: repeat(12, 1fr);
+      align-items: end;
+      gap: 6px;
+      padding-bottom: 6px;
+      border-bottom: 1px solid var(--hairline);
+    }
+    .rta-col {
+      height: 100%;
+      display: flex;
+      flex-direction: column;
+      justify-content: flex-end;
+      align-items: center;
+    }
+    .rta-bar {
+      width: 100%;
+      border-radius: 3px 3px 0 0;
+      background: var(--link);
+      min-height: 6px;
+      transition: height 0.18s ease;
+    }
+    .rta-bar.peak { background: var(--sig-warn); }
+    .rta-labels {
+      display: grid;
+      grid-template-columns: repeat(12, 1fr);
+      gap: 6px;
+      margin-top: 5px;
+      font-family: var(--font-mono);
+      font-size: 9.5px;
+      color: var(--text-muted);
+      text-align: center;
+    }
+
+    /* ========== ROW 1 · COL 2: Selected Channel Detail Settings ========== */
+    .detail-grid {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      flex: 1;
+    }
+    .sub-card {
+      padding: 12px 14px;
+      border-radius: var(--rounded-md);
+      background: var(--well-bg);
+      border: 1px solid var(--hairline);
+    }
+    .sub-card-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 8px;
+    }
+    .sub-card-title {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--text-muted);
+      letter-spacing: -0.1px;
+    }
+
+    .kv-row {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 8px;
+    }
+    .kv-cell {
+      padding: 8px 10px;
+      border-radius: var(--rounded-sm);
+      background: var(--tile-bg);
+      border: 1px solid var(--hairline);
+    }
+    .kv-k { font-size: 11px; color: var(--text-muted); }
+    .kv-v { font-family: var(--font-mono); font-size: 13.5px; font-weight: 600; margin-top: 2px; }
+    .kv-v.changed { color: var(--sig-good); }
+    .kv-v.warn    { color: var(--sig-warn); }
+
+    .eq-svg-wrap {
+      width: 100%;
+      height: 136px;
+      border-radius: var(--rounded-sm);
+      background: var(--tile-bg);
+      border: 1px solid var(--hairline);
+      margin-bottom: 8px;
+      overflow: hidden;
+    }
+    .eq-svg-wrap svg {
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
+    .eq-bands {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 6px;
+    }
+    .eq-band {
+      padding: 6px 8px;
+      border-radius: var(--rounded-sm);
+      background: var(--tile-bg);
+      border: 1px solid var(--hairline);
+      font-family: var(--font-mono);
+      font-size: 11.5px;
+    }
+    .eq-band-lbl { font-family: var(--font-text); font-size: 10.5px; color: var(--text-muted); }
+
+    .gr-row {
+      display: grid;
+      grid-template-columns: auto 1fr auto;
+      align-items: center;
+      gap: 10px;
+      margin-top: 8px;
+      font-size: 12px;
+    }
+    .gr-track {
+      height: 8px;
+      border-radius: var(--rounded-pill);
+      background: var(--tile-bg-alt);
+      overflow: hidden;
+      direction: rtl;
+    }
+    .gr-fill {
+      height: 100%;
+      background: var(--sig-warn);
+      border-radius: var(--rounded-pill);
+      transition: width 0.16s linear;
+    }
+
+    .send-list {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 8px;
+    }
+    .send-item {
+      padding: 8px 10px;
+      border-radius: var(--rounded-sm);
+      background: var(--tile-bg);
+      border: 1px solid var(--hairline);
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .send-top { display: flex; justify-content: space-between; align-items: center; font-size: 12px; }
+    .send-bar { height: 4px; border-radius: var(--rounded-pill); background: rgba(255,255,255,0.08); overflow: hidden; }
+    body.light .send-bar { background: rgba(0,0,0,0.08); }
+    .send-fill { height: 100%; background: var(--primary-on-dark); }
+
+    /* ========== ROW 1 · COL 3: Global Settings & FX Slots ========== */
+    .global-stack {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      flex: 1;
+    }
+    .mix-row {
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+    }
+    .mix-item {
+      padding: 9px 11px;
+      border-radius: var(--rounded-sm);
+      background: var(--tile-bg);
+      border: 1px solid var(--hairline);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .mix-title { font-weight: 600; font-size: 13px; }
+    .mix-sub   { font-size: 11.5px; color: var(--text-muted); margin-top: 1px; }
+
+    .fx-list {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .fx-card {
+      padding: 10px 12px;
+      border-radius: var(--rounded-sm);
+      background: var(--tile-bg);
+      border: 1px solid var(--hairline);
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .fx-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+    .fx-name { font-weight: 600; font-size: 13px; }
+    .fx-params {
+      font-family: var(--font-mono);
+      font-size: 11.5px;
+      color: var(--text-secondary);
+      display: flex;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    /* ========== ROW 2: AI Sound Proposals (Full Width 12-Col) ========== */
+    .capture-bar {
+      padding: 14px 16px;
+      border-radius: var(--rounded-md);
+      background: var(--well-bg);
+      border: 1px solid var(--hairline);
+      margin-bottom: 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .capture-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    .dur-chips { display: inline-flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+    .chip {
+      min-height: 34px;
+      padding: 5px 12px;
+      border-radius: var(--rounded-pill);
+      background: var(--tile-bg);
+      border: 1px solid var(--hairline);
+      color: var(--text-secondary);
+      font-size: 12px;
+    }
+    .chip.selected {
+      border: 2px solid var(--primary-focus);
+      color: var(--text-primary);
+      font-weight: 600;
+      padding: 4px 11px;
+    }
+
+    .capture-progress { display: none; flex-direction: column; gap: 8px; }
+    .capture-progress.active { display: flex; }
+    .prog-track { height: 8px; border-radius: var(--rounded-pill); background: var(--tile-bg-alt); overflow: hidden; }
+    .prog-fill  { height: 100%; width: 0%; background: var(--primary); transition: width 0.12s linear; }
+    .spec-bars  { height: 34px; display: grid; grid-template-columns: repeat(48, 1fr); align-items: end; gap: 3px; }
+    .spec-bar   { background: var(--primary-on-dark); border-radius: 2px; min-height: 4px; transition: height 0.14s ease; }
+
+    .proposal-toolbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin-bottom: 12px;
+      flex-wrap: wrap;
+    }
+    .filter-tabs { display: flex; gap: 6px; flex-wrap: wrap; }
+    .tab-btn {
+      min-height: 34px;
+      padding: 5px 12px;
+      border-radius: var(--rounded-pill);
+      background: transparent;
+      border: 1px solid var(--hairline);
+      color: var(--text-secondary);
+      font-size: 13px;
+    }
+    .tab-btn.active {
+      background: var(--tile-bg-alt);
+      border: 2px solid var(--primary-focus);
+      color: var(--text-primary);
+      font-weight: 600;
+      padding: 4px 11px;
+    }
+
+    /* Full-width 2-column proposal cards for easy side-by-side comparison */
+    .proposal-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 12px;
+    }
+    .prop-card {
+      padding: 14px 16px;
+      border-radius: var(--rounded-md);
+      background: var(--well-bg);
+      border: 1px solid var(--hairline);
+      display: flex;
+      gap: 12px;
+      align-items: flex-start;
+    }
+    .prop-card.checked { border-color: var(--primary-focus); }
+    .prop-card.applied { border-color: var(--sig-good); }
+    .prop-card.manual  { opacity: 0.92; border-style: dashed; }
+
+    .check-hit {
+      width: 44px; height: 44px;
+      margin: -6px 0 -6px -8px;
+      display: grid; place-items: center;
+      flex-shrink: 0; cursor: pointer;
+    }
+    .check-hit input { width: 20px; height: 20px; accent-color: var(--primary); cursor: pointer; }
+
+    .prop-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 7px; }
+    .prop-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+    .prop-title { font-weight: 600; font-size: 14px; }
+    .prop-badges { display: flex; gap: 5px; flex-wrap: wrap; }
+
+    .diff-box {
+      padding: 8px 10px;
+      border-radius: var(--rounded-sm);
+      background: var(--tile-bg);
+      border: 1px solid var(--hairline);
+      font-family: var(--font-mono);
+      font-size: 12.5px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .diff-before { color: var(--text-muted); text-decoration: line-through; }
+    .diff-after  { color: var(--link); font-weight: 600; }
+    .prop-reason { font-size: 13px; color: var(--text-secondary); }
+
+    .workbench-footer {
+      margin-top: 14px;
+      padding-top: 12px;
+      border-top: 1px solid var(--hairline);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    /* ========== Modals (Confirm Apply) ========== */
+    dialog {
+      width: min(1020px, calc(100vw - 28px));
+      height: min(780px, calc(100vh - 28px));
+      max-height: calc(100vh - 28px);
+      padding: 0;
+      border: 1px solid var(--hairline-strong);
+      border-radius: var(--rounded-lg);
+      background: var(--popover-bg);
+      color: var(--text-primary);
+      overflow: hidden;
+    }
+    dialog::backdrop {
+      background: rgba(0, 0, 0, 0.68);
+      backdrop-filter: blur(6px);
+    }
+    .dlg-wrap { display: flex; flex-direction: column; height: 100%; max-height: calc(100vh - 30px); }
+    .dlg-head {
+      padding: 20px 26px 16px;
+      border-bottom: 1px solid var(--hairline);
+      display: flex; align-items: flex-start; justify-content: space-between; gap: 12px;
+    }
+    .dlg-title { font-family: var(--font-display); font-size: 22px; font-weight: 600; margin: 0 0 4px; }
+    .dlg-sub   { font-size: 14px; color: var(--text-secondary); margin: 0; }
+    .dlg-body  { flex: 1; min-height: 0; padding: 20px 26px; overflow-y: auto; display: flex; flex-direction: column; gap: 14px; }
+    .dlg-foot  {
+      padding: 16px 26px;
+      border-top: 1px solid var(--hairline);
+      display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+    }
+
+    /* Confirm Modal Items */
+    .confirm-toolbar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    .impact-pill-lg {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 8px 16px;
+      border-radius: var(--rounded-pill);
+      background: var(--tile-bg-alt);
+      border: 1px solid var(--hairline-strong);
+      color: var(--text-primary);
+      font-size: 14.5px;
+      font-weight: 600;
+    }
+    .drift-toggle-lg {
+      font-size: 14.5px;
+      color: var(--text-secondary);
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      cursor: pointer;
+      user-select: none;
+    }
+    .drift-toggle-lg input {
+      width: 18px;
+      height: 18px;
+      accent-color: var(--primary);
+      cursor: pointer;
+    }
+    .drift-banner {
+      padding: 13px 16px;
+      border-radius: var(--rounded-md);
+      background: var(--sig-warn-bg);
+      border: 1px solid var(--sig-warn);
+      font-size: 14px;
+    }
+    .confirm-item {
+      padding: 16px 18px;
+      border-radius: var(--rounded-md);
+      background: var(--well-bg);
+      border: 1px solid var(--hairline);
+      display: flex; align-items: center; justify-content: space-between; gap: 16px;
+      transition: opacity 0.22s ease, border-color 0.22s ease;
+    }
+    .confirm-item.unchecked { opacity: 0.62; }
+    .confirm-item.drifted   { border-color: var(--sig-warn); }
+
+    /* Sliding Animated Toggle (Action Blue -> Deep Navy Blue) */
+    .toggle-pill {
+      position: relative;
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      width: 188px;
+      border-radius: var(--rounded-pill);
+      background: var(--tile-bg);
+      border: 1px solid var(--hairline-strong);
+      padding: 3px;
+      flex-shrink: 0;
+    }
+    .toggle-thumb {
+      position: absolute;
+      top: 3px;
+      bottom: 3px;
+      left: 3px;
+      width: calc(50% - 3px);
+      border-radius: var(--rounded-pill);
+      background: var(--primary);
+      transform: translateX(0%);
+      transition: transform 0.26s cubic-bezier(0.22, 1, 0.36, 1),
+                  background-color 0.26s ease;
+      pointer-events: none;
+      z-index: 0;
+    }
+    .toggle-pill.is-skip .toggle-thumb {
+      transform: translateX(100%);
+      background: #1a3558;
+    }
+    body.light .toggle-pill.is-skip .toggle-thumb {
+      background: #274b78;
+    }
+    .toggle-pill button {
+      position: relative;
+      z-index: 1;
+      min-height: 38px;
+      padding: 6px 12px;
+      border: none;
+      border-radius: var(--rounded-pill);
+      background: transparent;
+      color: var(--text-muted);
+      font-size: 13.5px;
+      font-weight: 600;
+      transition: color 0.22s ease, transform 0.12s ease;
+    }
+    .toggle-pill:not(.is-skip) button.btn-apply { color: #ffffff; }
+    .toggle-pill.is-skip button.btn-skip        { color: #d9e8ff; }
+    body.light .toggle-pill.is-skip button.btn-skip { color: #ffffff; }
+
+    /* Chat Popover (Anchored under top-right button, NO blur, slide-up reveal, tall) */
+    .chat-backdrop {
+      position: fixed;
+      inset: 0;
+      z-index: 70;
+      background: transparent;
+      display: none;
+    }
+    .chat-backdrop.open { display: block; }
+
+    .chat-popover {
+      position: fixed;
+      top: 62px;
+      right: 20px;
+      z-index: 80;
+      width: min(572px, calc(100vw - 24px));
+      height: clamp(650px, 86vh, 936px);
+      max-height: calc(100vh - 80px);
+      border: 1px solid var(--hairline-strong);
+      border-radius: var(--rounded-lg);
+      background: var(--popover-bg);
+      color: var(--text-primary);
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      opacity: 0;
+      visibility: hidden;
+      pointer-events: none;
+      transform: translateY(18px) scale(0.98);
+      transform-origin: top right;
+      transition: opacity 0.22s cubic-bezier(0.22, 1, 0.36, 1),
+                  transform 0.24s cubic-bezier(0.22, 1, 0.36, 1),
+                  visibility 0.22s;
+    }
+    .chat-popover.open {
+      opacity: 1;
+      visibility: visible;
+      pointer-events: auto;
+      transform: translateY(0) scale(1);
+    }
+    .chat-popover .dlg-head {
+      padding: 14px 16px 12px;
+      align-items: center;
+    }
+    .chat-head-left {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-width: 0;
+      flex: 1;
+    }
+    .chat-head-actions {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-shrink: 0;
+    }
+    .chat-title-wrap { min-width: 0; }
+    .chat-title-wrap .dlg-title {
+      font-size: 16px;
+      margin: 0;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .chat-title-wrap .dlg-sub {
+      font-size: 11.5px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .chat-stage {
+      position: relative;
+      flex: 1;
+      min-height: 0;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+
+    /* Slide-in Session History Drawer inside Chat Popover */
+    .chat-drawer-mask {
+      position: absolute;
+      inset: 0;
+      z-index: 10;
+      background: rgba(0, 0, 0, 0.36);
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.18s ease;
+    }
+    .chat-drawer-mask.open { opacity: 1; pointer-events: auto; }
+
+    .chat-drawer {
+      position: absolute;
+      top: 0; left: 0; bottom: 0;
+      z-index: 15;
+      width: min(276px, 82%);
+      background: var(--tile-bg);
+      border-right: 1px solid var(--hairline-strong);
+      display: flex;
+      flex-direction: column;
+      transform: translateX(-100%);
+      transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .chat-drawer.open { transform: translateX(0); }
+    .chat-drawer-head {
+      padding: 12px 14px;
+      border-bottom: 1px solid var(--hairline);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .chat-session-list {
+      flex: 1;
+      overflow-y: auto;
+      padding: 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .session-item {
+      width: 100%;
+      text-align: left;
+      padding: 10px 11px;
+      border-radius: var(--rounded-sm);
+      background: var(--well-bg);
+      border: 1px solid var(--hairline);
+      color: var(--text-primary);
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .session-item:hover { border-color: var(--hairline-strong); }
+    .session-item.active {
+      border: 2px solid var(--primary-focus);
+      padding: 9px 10px;
+      background: var(--tile-bg-alt);
+    }
+    .session-title {
+      font-size: 13px;
+      font-weight: 600;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .session-meta {
+      font-size: 11px;
+      color: var(--text-muted);
+      display: flex;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .chat-empty {
+      margin: auto;
+      text-align: center;
+      color: var(--text-muted);
+      font-size: 13px;
+      padding: 24px 16px;
+      max-width: 320px;
+      line-height: 1.55;
+    }
+
+    .chat-popover .dlg-body {
+      flex: 1;
+      min-height: 0;
+      display: flex;
+      flex-direction: column;
+    }
+    .chat-context-bar {
+      display: none;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 7px 11px;
+      border-radius: var(--rounded-sm);
+      background: var(--sig-blue-bg);
+      color: var(--link);
+      font-size: 12px;
+      font-weight: 600;
+    }
+    .chat-context-bar.show { display: flex; }
+
+    /* Chat Contents */
+    .quick-prompts { display: flex; gap: 6px; flex-wrap: wrap; flex-shrink: 0; }
+    .prompt-chip {
+      min-height: 32px;
+      padding: 5px 11px;
+      border-radius: var(--rounded-pill);
+      background: var(--well-bg);
+      border: 1px solid var(--hairline);
+      color: var(--text-secondary);
+      font-size: 12px;
+    }
+    .prompt-chip:hover { border-color: var(--primary-focus); color: var(--text-primary); }
+
+    .chat-log {
+      flex: 1;
+      min-height: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      overflow-y: auto;
+      padding: 6px 2px;
+    }
+    .msg {
+      max-width: 88%;
+      padding: 11px 13px;
+      border-radius: 14px;
+      font-size: 13.5px;
+      line-height: 1.47;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+    .msg.user { align-self: flex-end; background: var(--primary); color: #ffffff; border-bottom-right-radius: 4px; }
+    .msg.ai   { align-self: flex-start; background: var(--well-bg); border: 1px solid var(--hairline); border-bottom-left-radius: 4px; }
+    .msg-meta { font-size: 11px; opacity: 0.72; }
+    .msg-cta {
+      min-height: 36px;
+      padding: 6px 14px;
+      border-radius: var(--rounded-pill);
+      background: var(--primary);
+      border: none;
+      color: #ffffff;
+      font-size: 12.5px;
+      font-weight: 600;
+      align-self: flex-start;
+    }
+    .chat-form {
+      padding: 12px 16px 14px;
+      border-top: 1px solid var(--hairline);
+    }
+    .chat-composer {
+      display: flex;
+      align-items: flex-end;
+      gap: 8px;
+      padding: 6px 6px 6px 14px;
+      border-radius: 22px;
+      background: var(--well-bg);
+      border: 1px solid var(--hairline-strong);
+      transition: border-color 0.15s ease;
+    }
+    .chat-composer:focus-within {
+      border-color: var(--primary-focus);
+      box-shadow: 0 0 0 1px var(--primary-focus);
+    }
+    .chat-input {
+      flex: 1;
+      min-height: 32px;
+      max-height: 140px;
+      padding: 6px 0;
+      border: none;
+      outline: none;
+      resize: none;
+      background: transparent;
+      color: var(--text-primary);
+      font-family: inherit;
+      font-size: 14px;
+      line-height: 1.45;
+      overflow-y: auto;
+    }
+    .chat-input::placeholder { color: var(--text-muted); }
+    .chat-send-btn {
+      width: 36px;
+      height: 36px;
+      flex-shrink: 0;
+      border: none;
+      border-radius: 50%;
+      background: var(--primary);
+      color: #ffffff;
+      display: grid;
+      place-items: center;
+      padding: 0;
+    }
+    .chat-send-btn:hover:not(:disabled) { background: var(--primary-focus); }
+    .chat-send-btn:disabled {
+      background: var(--tile-bg-alt);
+      color: var(--text-muted);
+      opacity: 0.7;
+    }
+
+    /* ========== Bottom Sticky Bar ========== */
+    .bottom-bar {
+      position: fixed;
+      left: 0; right: 0; bottom: 0;
+      z-index: 40;
+      height: 60px;
+      padding: 8px 20px;
+      background: var(--sticky-bg);
+      backdrop-filter: saturate(180%) blur(20px);
+      -webkit-backdrop-filter: saturate(180%) blur(20px);
+      border-top: 1px solid var(--hairline);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    .toast {
+      position: fixed;
+      left: 50%;
+      bottom: 74px;
+      transform: translateX(-50%) translateY(14px);
+      padding: 10px 18px;
+      border-radius: var(--rounded-pill);
+      background: var(--ink-light);
+      color: #ffffff;
+      border: 1px solid var(--hairline-strong);
+      font-size: 13px;
+      font-weight: 600;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.2s ease, transform 0.2s ease;
+      z-index: 95;
+    }
+    .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+
+    /* ========== Responsive ========== */
+    @media (max-width: 1220px) {
+      .col-monitor { grid-column: span 5; }
+      .col-detail  { grid-column: span 7; }
+      .col-global  { grid-column: span 12; }
+    }
+    @media (max-width: 833px) {
+      .topbar { grid-template-columns: 1fr auto; }
+      .step-nav { grid-column: 1 / -1; justify-self: center; }
+      .col-monitor, .col-detail, .col-global, .col-ai { grid-column: span 12; }
+      .proposal-grid { grid-template-columns: 1fr; }
+      .kv-row, .eq-bands { grid-template-columns: repeat(2, 1fr); }
+    }
+  </style>
+</head>
+<body>
+  <!-- Top Fixed Bar (Existing SPEC-006 Grammar + AI Chat Trigger) -->
+  <header class="topbar">
+    <div class="tb-left">
+      <div class="brand-mark" aria-hidden="true">♪</div>
+      <button class="util-btn" onclick="toast('컨텍스트 메뉴: 공간(본당) · 예배 프로필(주일 2부 예배) 전환')">
+        <strong>본당</strong> · 주일 2부 예배 ▾
+      </button>
+    </div>
+
+    <nav class="step-nav" aria-label="작업 단계">
+      <button class="step-tab" onclick="toast('1단계: 공간 설정')"><span class="step-num">1</span>공간 설정</button>
+      <button class="step-tab" onclick="toast('2단계: 장비 체크')"><span class="step-num">2</span>장비 체크</button>
+      <button class="step-tab" onclick="toast('3단계: 원하는 소리')"><span class="step-num">3</span>원하는 소리</button>
+      <button class="step-tab active" aria-current="page"><span class="step-num">4</span>메인화면</button>
+    </nav>
+
+    <div class="tb-right">
+      <button class="btn-primary-sm" id="chatTriggerBtn" aria-expanded="false" aria-controls="chatPopover" onclick="toggleChatPopover()">✦ AI 음향 채팅</button>
+      <button class="util-btn" id="themeBtn" onclick="toggleTheme()">☀ 라이트</button>
+      <button class="util-btn" onclick="toast('제어 센터: 연결 3/3 · 태블릿 연결 · 장치 조회')">
+        <span class="dot good" id="topConnDot"></span>
+        <span class="num" id="topConnText">연결 3/3</span> ▾
+      </button>
+    </div>
+  </header>
+
+  <main class="main-shell">
+    <!-- Compressed 1-Line Context & Status Strip -->
+    <section class="context-strip" aria-label="현재 기준 및 신호 상태">
+      <div class="ctx-group">
+        <span class="ctx-label">소리 목표</span>
+        <span class="goal-pill">현장 <strong>따뜻하고 부드러운 소리</strong></span>
+        <span class="goal-pill">온라인 <strong>음원·라이브 워십형</strong></span>
+        <button class="text-link" onclick="toast('3단계 원하는 소리 편집으로 이동')">수정 ›</button>
+      </div>
+
+      <div class="ctx-right">
+        <div class="ctx-group" title="클릭해서 장치 끊김 시나리오를 시험해 볼 수 있습니다">
+          <span class="ctx-label">수집 신호</span>
+          <button class="sig-chip" id="sigX32" onclick="toggleSignal('x32')"><span class="dot good"></span>X32 연결됨</button>
+          <button class="sig-chip" id="sigUsb" onclick="toggleSignal('usb')"><span class="dot good"></span>USB 방송 수신</button>
+          <button class="sig-chip" id="sigMic" onclick="toggleSignal('mic')"><span class="dot good"></span>UMIK-1 수신</button>
+        </div>
+        <span class="ctx-divider" aria-hidden="true"></span>
+        <button class="btn-undo" id="undoBtn" disabled onclick="undoLastApply()">
+          ↺ 직전 값 되돌리기
+        </button>
+      </div>
+    </section>
+
+    <!-- =========================================================
+         ROW 1: All Realtime Monitor + Channel Detail + Global & FX
+         ========================================================= -->
+    <section class="bento-grid" aria-label="실시간 모니터 및 현재 X32 전체 정보">
+      <!-- 1-1 (3 cols): Assigned Channels Realtime Monitor -->
+      <article class="tile col-monitor">
+        <div class="tile-head">
+          <div>
+            <div class="eyebrow">실시간 모니터 · X32-02-F4-44 (192.168.0.75 · FW 4.06)</div>
+            <h2 class="tile-title">할당 채널 <span class="num">(10)</span></h2>
+          </div>
+          <button class="text-link" id="meterToggleBtn" onclick="toggleMeters()">일시정지</button>
+        </div>
+
+        <div class="bus-strip" role="group" aria-label="출력 및 측정 경로 선택">
+          <button type="button" class="bus-box" id="busMain" onclick="selectBus('main')">
+            <div class="bus-name">X32 현장</div>
+            <div class="bus-val num" id="busMainVal">-14.2 dB</div>
+            <div class="mini-meter"><div class="mini-meter-fill" id="busMainBar"></div></div>
+          </button>
+          <button type="button" class="bus-box" id="busUsb" onclick="selectBus('usb')">
+            <div class="bus-name" id="busUsbLabel">방송 (Bus 11–12)</div>
+            <div class="bus-val num" id="busUsbVal">-18.4 dB</div>
+            <div class="mini-meter"><div class="mini-meter-fill" id="busUsbBar"></div></div>
+          </button>
+          <button type="button" class="bus-box" id="busMic" onclick="selectBus('mic')">
+            <div class="bus-name">UMIK-1 객석</div>
+            <div class="bus-val num" id="busMicVal">-42.8 dBFS</div>
+            <div class="mini-meter"><div class="mini-meter-fill" id="busMicBar"></div></div>
+          </button>
+        </div>
+
+        <div class="ch-list" id="chList"></div>
+        <div style="margin-top:8px;font-size:11.5px;color:var(--text-muted)">
+          X32 채널 이름 자동 표시 · 상단 3경로 또는 채널 클릭 시 중앙에 세부 정보 표시
+        </div>
+      </article>
+
+      <!-- 1-2 (5 cols): Selected Channel Detail (Gain, EQ, Comp, Bus Sends) -->
+      <article class="tile col-detail" id="channelDetailTile">
+        <!-- Rendered dynamically by renderChannelDetail() -->
+      </article>
+
+      <!-- 1-3 (4 cols): Global Settings & FX Slots -->
+      <article class="tile col-global" id="globalFxTile">
+        <!-- Rendered dynamically by renderGlobalFx() -->
+      </article>
+    </section>
+
+    <!-- =========================================================
+         ROW 2: AI Sound Proposals & Segment Capture (Full Width)
+         ========================================================= -->
+    <section class="bento-grid" id="aiSection" aria-label="AI 음향 조정안">
+      <article class="tile col-ai">
+        <div class="tile-head">
+          <div>
+            <div class="eyebrow">구간 수집 · 현장/온라인 조정안 검토</div>
+            <h2 class="tile-title">AI 음향 조정안</h2>
+          </div>
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+            <span class="badge neutral num" id="lastAnalyzed">방금 분석 · 2분 구간</span>
+            <button class="util-btn" onclick="openChatModal('', 'AI 음향 조정안')">✦ 채팅으로 세부 요청</button>
+          </div>
+        </div>
+
+        <div class="capture-bar">
+          <div class="capture-top">
+            <div class="dur-chips" role="group" aria-label="수집 시간 선택">
+              <span class="ctx-label" style="margin-right:4px">수집 구간</span>
+              <button class="chip selected" data-dur="auto" onclick="selectDur(this)">자동 (AI 1~5분)</button>
+              <button class="chip" data-dur="1" onclick="selectDur(this)">1분</button>
+              <button class="chip" data-dur="3" onclick="selectDur(this)">3분</button>
+              <button class="chip" data-dur="5" onclick="selectDur(this)">5분</button>
+            </div>
+            <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap">
+              <span style="font-size:13px;color:var(--text-secondary)" id="analysisSummary">
+                핵심 진단: <strong>CH 07 MAIN</strong> 컴프 릴리즈(11 ms) / <strong>CH 02 CYA</strong> 991 Hz 과컷 / <strong>Bus 11–12 (PC)</strong> 잔향 보강
+              </span>
+              <button class="btn-primary" id="captureBtn" onclick="startCapture()">구간 수집 · 분석 시작</button>
+            </div>
+          </div>
+
+          <div class="capture-progress" id="captureProgress">
+            <div style="display:flex;justify-content:space-between;font-size:12.5px">
+              <strong id="captureStatusText">할당 10채널 · X32 설정/FX · Bus 11–12 · UMIK-1 동시 수집 중…</strong>
+              <span class="num" id="captureTimer">00:00</span>
+            </div>
+            <div class="prog-track"><div class="prog-fill" id="progFill"></div></div>
+            <div class="spec-bars" id="specBars" aria-hidden="true"></div>
+          </div>
+        </div>
+
+        <div class="proposal-toolbar">
+          <div class="filter-tabs" id="filterTabs">
+            <button class="tab-btn active" data-filter="all" onclick="setFilter('all')">전체 (5)</button>
+            <button class="tab-btn" data-filter="hall" onclick="setFilter('hall')">현장 (2)</button>
+            <button class="tab-btn" data-filter="online" onclick="setFilter('online')">온라인 (2)</button>
+            <button class="tab-btn" data-filter="manual" onclick="setFilter('manual')">현장 점검 (1)</button>
+          </div>
+          <button class="text-link" onclick="toggleSelectAll()">전체 선택 / 해제</button>
+        </div>
+
+        <div class="proposal-grid" id="proposalList"></div>
+
+        <div class="workbench-footer">
+          <span class="num" style="font-weight:600" id="selectedCount">선택됨 4 / 4건 (X32 대상)</span>
+          <button class="btn-primary" id="reviewApplyBtn" onclick="openConfirmModal()">
+            적용 전 확인 · 선택 (4건) ›
+          </button>
+        </div>
+      </article>
+    </section>
+  </main>
+
+  <!-- Bottom Sticky Bar -->
+  <footer class="bottom-bar">
+    <div style="font-size:13px;color:var(--text-secondary)">
+      <strong style="color:var(--text-primary)">4 / 4 · 메인화면</strong> · 본당 · 주일 2부 예배
+    </div>
+    <div style="display:flex;gap:8px;align-items:center">
+      <button class="util-btn" onclick="document.getElementById('aiSection').scrollIntoView({behavior:'smooth'})">↓ AI 조정안 보기</button>
+      <button class="util-btn" onclick="toast('3단계 원하는 소리로 이동')">← 이전 단계</button>
+    </div>
+  </footer>
+
+  <!-- POPOVER 1: AI Sound Chat (No blur, anchored below top-right button, outside click closes) -->
+  <div class="chat-backdrop" id="chatBackdrop" onclick="closeChatModal()" aria-hidden="true"></div>
+  <aside class="chat-popover" id="chatPopover" role="dialog" aria-labelledby="chatDlgTitle" aria-hidden="true">
+    <div class="dlg-head">
+      <div class="chat-head-left">
+        <button class="util-btn" id="chatMenuBtn" style="padding:6px 10px" onclick="toggleChatDrawer()" aria-label="이전 채팅 목록" aria-expanded="false">☰</button>
+        <div class="chat-title-wrap">
+          <h3 class="dlg-title" id="chatDlgTitle">✦ AI 음향 채팅</h3>
+          <p class="dlg-sub" id="chatSessionSub">현재 대화 · 새 채팅으로 컨텍스트 초기화 가능</p>
+        </div>
+      </div>
+      <div class="chat-head-actions">
+        <button class="util-btn" onclick="createNewChat()">+ 새 채팅</button>
+        <button class="util-btn" onclick="closeChatModal()" aria-label="닫기">✕</button>
+      </div>
+    </div>
+
+    <div class="chat-stage">
+      <!-- Slide-in Previous Chats Drawer -->
+      <div class="chat-drawer-mask" id="chatDrawerMask" onclick="closeChatDrawer()"></div>
+      <div class="chat-drawer" id="chatDrawer" aria-label="이전 채팅 목록">
+        <div class="chat-drawer-head">
+          <strong style="font-size:13px">이전 채팅 목록</strong>
+          <button class="text-link" style="font-size:12px" onclick="createNewChat()">+ 새 채팅</button>
+        </div>
+        <div class="chat-session-list" id="chatSessionList"></div>
+      </div>
+
+      <div class="dlg-body">
+        <div class="chat-context-bar" id="chatContextBar">
+          <span id="chatContextText">참조 대상</span>
+          <button class="text-link" style="padding:0 4px;font-size:12px" onclick="clearChatContext()">해제</button>
+        </div>
+        <div class="quick-prompts">
+          <button class="prompt-chip" onclick="sendQuickPrompt('보컬 큰 소리에서 무전기처럼 깨져요')">보컬 큰 소리 깨짐</button>
+          <button class="prompt-chip" onclick="sendQuickPrompt('온라인 방송만 잔향을 조금 더 풍성하게 해줘')">온라인만 잔향 추가</button>
+          <button class="prompt-chip" onclick="sendQuickPrompt('피아노가 보컬 가사를 가리는 것 같아요')">피아노·보컬 분리</button>
+        </div>
+        <div class="chat-log" id="chatLog"></div>
+      </div>
+
+      <form class="chat-form" onsubmit="handleChatSubmit(event)">
+        <div class="chat-composer">
+          <textarea class="chat-input" id="chatInput" rows="1"
+            placeholder="메시지를 입력하세요 (Shift+Enter 줄바꿈)"
+            oninput="autoResizeChatInput(this)"
+            onkeydown="handleChatKeydown(event)"></textarea>
+          <button class="chat-send-btn" id="chatSendBtn" type="submit" aria-label="메시지 보내기" disabled>
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <line x1="12" y1="19" x2="12" y2="5"></line>
+              <polyline points="5 12 12 5 19 12"></polyline>
+            </svg>
+          </button>
+        </div>
+      </form>
+    </div>
+  </aside>
+
+  <!-- MODAL 2: Pre-Apply Confirmation & Per-Item Choice -->
+  <dialog id="confirmDialog" aria-labelledby="dlgTitle">
+    <div class="dlg-wrap">
+      <div class="dlg-head">
+        <div>
+          <h3 class="dlg-title" id="dlgTitle">X32 적용 전 최종 확인</h3>
+          <p class="dlg-sub">항목별로 <strong>적용할지 건너뛸지</strong> 선택한 뒤 X32에 전송합니다. 적용 후 실제 값을 다시 읽어 1번째 줄 화면에 반영합니다.</p>
+        </div>
+        <button class="util-btn" onclick="closeConfirmModal()" aria-label="닫기">✕</button>
+      </div>
+
+      <div class="dlg-body">
+        <div class="confirm-toolbar">
+          <span class="impact-pill-lg num" id="confirmImpactSummary">영향 경로 계산 중…</span>
+          <label class="drift-toggle-lg">
+            <input type="checkbox" id="simDriftToggle" onchange="renderConfirmItems()" />
+            테스트: 적용 직전 X32 수동 변경(충돌) 상황 보기
+          </label>
+        </div>
+
+        <div class="drift-banner" id="driftBanner" style="display:none">
+          <strong>⚠ 수동 변경 감지:</strong> CH 07 MAIN 컴프레서 Threshold가 방금 <span class="num">-25.5 dB → -22.0 dB</span>로 바뀌었습니다. 적용 여부를 다시 선택하세요.
+        </div>
+
+        <div id="confirmList" style="display:flex;flex-direction:column;gap:12px"></div>
+      </div>
+
+      <div class="dlg-foot">
+        <button class="btn-secondary" onclick="closeConfirmModal()">취소 (적용 안 함)</button>
+        <button class="btn-primary" id="finalApplyBtn" onclick="executeApply()">선택한 4건 X32에 적용</button>
+      </div>
+    </div>
+  </dialog>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <script>
+    // ---------- Real X32 Snapshot (192.168.0.75 · X32-02-F4-44 · FW 4.06 · 2026-12-20) ----------
+    const initialChannelSettings = () => ([
+      {
+        ch: 'CH 07', name: 'MAIN', role: '리드 보컬', base: -10, peak: true, muted: false,
+        gain: '+26.5 dB', hpf: '114 Hz ON', phantom: '48V OFF', fader: '+5.1 dB',
+        insert: 'FX 6R De-Esser (POST)', eqOn: true,
+        eq: [
+          { lbl: 'Low', freq: '182.4 Hz', gain: -4.25, q: 10.0 },
+          { lbl: 'Lo-Mid', freq: '496.6 Hz', gain: -3.0, q: 2.1 },
+          { lbl: 'Hi-Mid', freq: '2.99 kHz', gain: +0.25, q: 1.5 },
+          { lbl: 'High', freq: '2.60 kHz', gain: 0.0, q: 2.1 }
+        ],
+        comp: { on: true, thr: '-25.5 dB', ratio: '2.0:1', att: '15 ms', rel: '11 ms', grBase: 7.4, warn: true },
+        sends: [
+          { name: 'Main LR (현장)', val: '+5.1 dB', mode: 'Post', pct: 90 },
+          { name: 'Bus 11–12 (PC 방송)', val: '-5.0 dB', mode: 'Post', pct: 72 },
+          { name: 'Bus 1–2 (Monitor)', val: '-0.8 dB', mode: 'Pre', pct: 84 },
+          { name: 'FX 1 Rich Plate', val: '-12.0 dB', mode: 'Post', pct: 60 }
+        ]
+      },
+      {
+        ch: 'CH 02', name: 'CYA', role: '서브 보컬', base: -14, peak: false, muted: false,
+        gain: '+7.0 dB', hpf: '153 Hz ON', phantom: '48V OFF', fader: '-0.2 dB',
+        insert: 'FX 5L De-Esser (POST)', eqOn: true,
+        eq: [
+          { lbl: 'Low', freq: '257.6 Hz', gain: 0.0, q: 1.5 },
+          { lbl: 'Lo-Mid', freq: '403.7 Hz', gain: -2.5, q: 2.0 },
+          { lbl: 'Hi-Mid', freq: '990.9 Hz', gain: -8.75, q: 2.5 },
+          { lbl: 'High', freq: '3.43 kHz', gain: -5.5, q: 1.7 }
+        ],
+        comp: { on: true, thr: '-30.0 dB', ratio: '3.0:1', att: '10 ms', rel: '151 ms', grBase: 6.2 },
+        sends: [
+          { name: 'Main LR (현장)', val: '-0.2 dB', mode: 'Post', pct: 80 },
+          { name: 'Bus 11–12 (PC 방송)', val: '-5.0 dB', mode: 'Post', pct: 72 },
+          { name: 'Bus 1–2 (Monitor)', val: '-3.5 dB', mode: 'Pre', pct: 75 },
+          { name: 'FX 1 Rich Plate', val: '-15.0 dB', mode: 'Post', pct: 52 }
+        ]
+      },
+      {
+        ch: 'CH 03', name: 'KBR', role: '서브 보컬', base: -46, peak: false, muted: true,
+        gain: '+23.0 dB', hpf: '149 Hz ON', phantom: '48V OFF', fader: '-0.2 dB',
+        insert: 'FX 5R De-Esser (POST)', eqOn: false,
+        eq: [
+          { lbl: 'Low', freq: '209.4 Hz', gain: -7.5, q: 1.4 },
+          { lbl: 'Lo-Mid', freq: '479.8 Hz', gain: -4.75, q: 1.5 },
+          { lbl: 'Hi-Mid', freq: '805.4 Hz', gain: +4.75, q: 3.2 },
+          { lbl: 'High', freq: '1.26 kHz', gain: +3.5, q: 6.4 }
+        ],
+        comp: { on: true, thr: '-30.0 dB', ratio: '3.0:1', att: '10 ms', rel: '151 ms', grBase: 0.4 },
+        sends: [
+          { name: 'Main LR (현장)', val: '-0.2 dB', mode: 'MUTE', pct: 0 },
+          { name: 'Bus 11–12 (PC 방송)', val: '-5.0 dB', mode: 'Post', pct: 72 },
+          { name: 'Bus 1–2 (Monitor)', val: '-3.3 dB', mode: 'Pre', pct: 76 },
+          { name: 'FX 1 Rich Plate', val: '-15.5 dB', mode: 'Post', pct: 50 }
+        ]
+      },
+      {
+        ch: 'CH 06', name: 'KDG', role: '서브 보컬', base: -16, peak: false, muted: false,
+        gain: '+23.5 dB', hpf: '89 Hz ON', phantom: '48V OFF', fader: '+2.5 dB',
+        insert: 'FX 6L De-Esser (POST)', eqOn: false,
+        eq: [
+          { lbl: 'Low', freq: '403.7 Hz', gain: -5.0, q: 1.3 },
+          { lbl: 'Lo-Mid', freq: '701.5 Hz', gain: -3.0, q: 4.3 },
+          { lbl: 'Hi-Mid', freq: '1.39 kHz', gain: +4.75, q: 1.7 },
+          { lbl: 'High', freq: '7.09 kHz', gain: +4.5, q: 1.8 }
+        ],
+        comp: { on: true, thr: '-30.0 dB', ratio: '3.0:1', att: '10 ms', rel: '151 ms', grBase: 4.8 },
+        sends: [
+          { name: 'Main LR (현장)', val: '+2.5 dB', mode: 'Post', pct: 85 },
+          { name: 'Bus 11–12 (PC 방송)', val: '-5.0 dB', mode: 'Post', pct: 72 },
+          { name: 'Bus 1–2 (Monitor)', val: '-3.3 dB', mode: 'Pre', pct: 76 },
+          { name: 'FX 1 Rich Plate', val: '-12.0 dB', mode: 'Post', pct: 60 }
+        ]
+      },
+      {
+        ch: 'CH 19', name: 'Drums', role: '드럼', base: -15, peak: false, muted: false,
+        gain: '+20.0 dB', hpf: '45 Hz ON', phantom: '48V OFF', fader: '+7.5 dB',
+        insert: '없음', eqOn: true,
+        eq: [
+          { lbl: 'Low', freq: '133.7 Hz', gain: -7.5, q: 2.8 },
+          { lbl: 'Lo-Mid', freq: '240.5 Hz', gain: -7.5, q: 5.5 },
+          { lbl: 'Hi-Mid', freq: '1.91 kHz', gain: 0.0, q: 3.7 },
+          { lbl: 'High', freq: '6.18 kHz', gain: 0.0, q: 1.3 }
+        ],
+        comp: { on: true, thr: '-35.5 dB', ratio: '3.0:1', att: '10 ms', rel: '11 ms', grBase: 5.5 },
+        sends: [
+          { name: 'Main LR (현장)', val: '+7.5 dB', mode: 'Post', pct: 94 },
+          { name: 'Bus 11–12 (PC 방송)', val: '-5.0 dB', mode: 'Post', pct: 72 },
+          { name: 'Bus 1–2 (Monitor)', val: '-3.0 dB', mode: 'Pre', pct: 77 },
+          { name: 'FX 4 Room Reverb', val: '-66.0 dB', mode: 'Post', pct: 6 }
+        ]
+      },
+      {
+        ch: 'CH 20', name: 'BASS', role: '베이스', base: -48, peak: false, muted: true,
+        gain: '+27.0 dB', hpf: '30 Hz ON', phantom: '48V OFF', fader: '-7.0 dB',
+        insert: 'FX 7L Ultimo Comp (POST)', eqOn: true,
+        eq: [
+          { lbl: 'Low', freq: '91.4 Hz', gain: +6.5, q: 2.0 },
+          { lbl: 'Lo-Mid', freq: '496.6 Hz', gain: 0.0, q: 2.0 },
+          { lbl: 'Hi-Mid', freq: '2.34 kHz', gain: +7.5, q: 2.0 },
+          { lbl: 'High', freq: '1.09 kHz', gain: -4.5, q: 2.0 }
+        ],
+        comp: { on: true, thr: '-26.5 dB', ratio: '3.0:1', att: '8 ms', rel: '9 ms', grBase: 0.0 },
+        sends: [
+          { name: 'Main LR (현장)', val: '-7.0 dB', mode: 'MUTE', pct: 0 },
+          { name: 'Bus 11–12 (PC 방송)', val: '-5.0 dB', mode: 'Post', pct: 72 },
+          { name: 'Bus 1–2 (Monitor)', val: '-3.5 dB', mode: 'Pre', pct: 75 },
+          { name: 'FX 4 Room Reverb', val: '-24.5 dB', mode: 'Post', pct: 28 }
+        ]
+      },
+      {
+        ch: 'CH 21', name: 'A.Gut', role: '어쿠스틱 기타', base: -18, peak: false, muted: false,
+        gain: '+24.0 dB', hpf: '110 Hz ON', phantom: '48V ON', fader: '0.0 dB',
+        insert: '없음', eqOn: true,
+        eq: [
+          { lbl: 'Low', freq: '248.9 Hz', gain: +1.5, q: 0.9 },
+          { lbl: 'Lo-Mid', freq: '1.21 kHz', gain: -14.5, q: 2.0 },
+          { lbl: 'Hi-Mid', freq: '2.43 kHz', gain: -3.0, q: 2.0 },
+          { lbl: 'High', freq: '10.0 kHz', gain: 0.0, q: 2.0 }
+        ],
+        comp: { on: true, thr: '-18.5 dB', ratio: '3.0:1', att: '10 ms', rel: '18 ms', grBase: 2.8 },
+        sends: [
+          { name: 'Main LR (현장)', val: '0.0 dB', mode: 'Post', pct: 80 },
+          { name: 'Bus 11–12 (PC 방송)', val: '-5.0 dB', mode: 'Post', pct: 72 },
+          { name: 'Bus 1–2 (Monitor)', val: '-3.3 dB', mode: 'Pre', pct: 76 },
+          { name: 'FX 4 Room Reverb', val: '-10.0 dB', mode: 'Post', pct: 64 }
+        ]
+      },
+      {
+        ch: 'CH 22', name: 'Piano', role: '피아노', base: -15, peak: false, muted: false,
+        gain: '+20.0 dB', hpf: '51 Hz ON', phantom: '48V OFF', fader: '-7.2 dB',
+        insert: '없음', eqOn: true,
+        eq: [
+          { lbl: 'Low', freq: '124.7 Hz', gain: +0.5, q: 0.8 },
+          { lbl: 'Lo-Mid', freq: '432.5 Hz', gain: -6.25, q: 3.9 },
+          { lbl: 'Hi-Mid', freq: '632.5 Hz', gain: -4.5, q: 6.7 },
+          { lbl: 'High', freq: '1.06 kHz', gain: -6.25, q: 1.5 }
+        ],
+        comp: { on: true, thr: '-31.0 dB', ratio: '3.0:1', att: '10 ms', rel: '151 ms', grBase: 4.1 },
+        sends: [
+          { name: 'Main LR (현장)', val: '-7.2 dB', mode: 'Post', pct: 64 },
+          { name: 'Bus 11–12 (PC 방송)', val: '-5.0 dB', mode: 'Post', pct: 72 },
+          { name: 'Bus 1–2 (Monitor)', val: '-3.8 dB', mode: 'Pre', pct: 74 },
+          { name: 'FX 1 Rich Plate', val: '-∞ (OFF)', mode: 'Post', pct: 0 }
+        ]
+      },
+      {
+        ch: 'CH 23', name: 'Second', role: '세컨 피아노', base: -20, peak: false, muted: false,
+        gain: '+41.5 dB', hpf: '59 Hz ON', phantom: '48V OFF', fader: '+3.5 dB',
+        insert: '없음', eqOn: true,
+        eq: [
+          { lbl: 'Low', freq: '124.7 Hz', gain: 0.0, q: 2.0 },
+          { lbl: 'Lo-Mid', freq: '266.7 Hz', gain: -4.75, q: 0.9 },
+          { lbl: 'Hi-Mid', freq: '1.97 kHz', gain: 0.0, q: 2.0 },
+          { lbl: 'High', freq: '6.18 kHz', gain: -4.5, q: 2.0 }
+        ],
+        comp: { on: false, thr: '-21.5 dB', ratio: '3.0:1', att: '27 ms', rel: '226 ms', grBase: 0 },
+        sends: [
+          { name: 'Main LR (현장)', val: '+3.5 dB', mode: 'Post', pct: 87 },
+          { name: 'Bus 11–12 (PC 방송)', val: '-5.0 dB', mode: 'Post', pct: 72 },
+          { name: 'Bus 1–2 (Monitor)', val: '-3.5 dB', mode: 'Pre', pct: 75 },
+          { name: 'FX 1 Rich Plate', val: '-∞ (OFF)', mode: 'Post', pct: 0 }
+        ]
+      },
+      {
+        ch: 'CH 24', name: 'E-Guitar', role: '일렉 기타', base: -17, peak: false, muted: false,
+        gain: '+31.5 dB', hpf: '70 Hz ON', phantom: '48V OFF', fader: '+5.4 dB',
+        insert: '없음', eqOn: true,
+        eq: [
+          { lbl: 'Low', freq: '116.4 Hz', gain: -6.5, q: 6.7 },
+          { lbl: 'Lo-Mid', freq: '188.8 Hz', gain: -15.0, q: 8.6 },
+          { lbl: 'Hi-Mid', freq: '306.2 Hz', gain: -14.5, q: 8.6 },
+          { lbl: 'High', freq: '1.78 kHz', gain: +2.0, q: 10.0 }
+        ],
+        comp: { on: true, thr: '-23.0 dB', ratio: '4.0:1', att: '10 ms', rel: '19 ms', grBase: 3.6 },
+        sends: [
+          { name: 'Main LR (현장)', val: '+5.4 dB', mode: 'Post', pct: 91 },
+          { name: 'Bus 11–12 (PC 방송)', val: '-5.0 dB', mode: 'Post', pct: 72 },
+          { name: 'Bus 1–2 (Monitor)', val: '-3.3 dB', mode: 'Pre', pct: 76 },
+          { name: 'FX 1 Rich Plate', val: '-∞ (OFF)', mode: 'Post', pct: 0 }
+        ]
+      }
+    ]);
+
+    const initialFxSlots = () => ([
+      {
+        slot: 'FX 1', name: 'Rich Plate (RPLT)', active: true, shared: true,
+        params: 'Bus 13 · Decay 1.18 s · Pre-Delay 34 ms · Lo-Cut 17 Hz',
+        hallRet: '+0.2 dB', onlineRet: '-5.0 dB', onlineChanged: false
+      },
+      {
+        slot: 'FX 2', name: 'Stereo Delay (DLY)', active: false, shared: false,
+        params: 'Bus 14 (Mute) · Time 100 ms · Stereo',
+        hallRet: '0.0 dB', onlineRet: '-5.0 dB'
+      },
+      {
+        slot: 'FX 3', name: '3-Tap Delay (3TAP)', active: false, shared: false,
+        params: 'Bus 15 (Mute) · Time 1428 ms · Factor 4/3, 3/2',
+        hallRet: '0.0 dB', onlineRet: '-5.0 dB'
+      },
+      {
+        slot: 'FX 4', name: 'Room Reverb (ROOM)', active: true, shared: true,
+        params: 'Bus 16 · Decay 0.98 s · Pre-Delay 72 ms · Lo-Cut 40 Hz',
+        hallRet: '0.0 dB', onlineRet: '-5.0 dB'
+      }
+    ]);
+
+    const insertFxSummary = [
+      { slot: 'FX 5–6', name: 'Dual DeEsser (DES2)', target: 'CH 02/03 (FEM) · CH 06/07 (MALE)' },
+      { slot: 'FX 7', name: 'Ultimo Comp (ULC)', target: 'CH 20 BASS (POST)' },
+      { slot: 'FX 8', name: 'Dual GEQ (31-Band)', target: 'Main LR PRE 인서트 (2.5–4 kHz -7 dB)' }
+    ];
+
+    const state = {
+      // 실기 현재 상태 반영: 무선 X32 연결됨, X-USB 미연결(OSC 대체), UMIK-1 수신 중
+      signals: { x32: true, usb: false, mic: true },
+      metersRunning: true,
+      selectedDuration: 'auto',
+      capturing: false,
+      filter: 'all',
+      selectedChannel: 'CH 07',
+      selectedBus: null, // 'main' | 'usb' | 'mic' | null
+      lastSnapshot: null,
+      channels: initialChannelSettings(),
+      mainBus: {
+        fader: '+1.4 dB', mute: 'ON', mono: '-∞ (ON)', insert: 'FX 8 GEQ (PRE)',
+        eq: [
+          { lbl: 'B1', freq: '28.3 Hz', gain: 0.0, q: 1.0 },
+          { lbl: 'B2', freq: '232.3 Hz', gain: -4.0, q: 2.0 },
+          { lbl: 'B3', freq: '417.9 Hz', gain: -4.0, q: 3.1 },
+          { lbl: 'B4', freq: '990.9 Hz', gain: -3.0, q: 2.3 },
+          { lbl: 'B5', freq: '5.02 kHz', gain: 0.0, q: 2.0 },
+          { lbl: 'B6', freq: '10.0 kHz', gain: 0.0, q: 2.0 }
+        ],
+        comp: { on: true, thr: '-23.0 dB', ratio: '3.0:1', att: '10 ms', rel: '17 ms', grBase: 2.1 },
+        routing: [
+          { name: 'Out 15–16 · Main L/R', val: '+1.4 dB', mode: 'Post', pct: 86 },
+          { name: 'CARD 1–8 · UOUT 1–8', val: 'Bus 11–12 포함', mode: 'User Out', pct: 74 }
+        ]
+      },
+      usbBus: {
+        device: 'X-USB (PC 입력 1–2)', sampleRate: '48 kHz · Stereo',
+        busName: 'Bus 11–12 (PC-L / PC-R)', fader: '-9.1 dB',
+        lufs: '-15.4 LUFS', targetLufs: '-14.0 LUFS (YouTube)', clips: 0, balance: 'L/R +0.1 dB',
+        busEq: [
+          { lbl: 'B1 LShv', freq: '91.4 Hz', gain: +2.5, q: 2.0 },
+          { lbl: 'B2', freq: '158.9 Hz', gain: 0.0, q: 2.0 },
+          { lbl: 'B3', freq: '496.6 Hz', gain: 0.0, q: 2.0 },
+          { lbl: 'B4', freq: '1.97 kHz', gain: 0.0, q: 2.0 },
+          { lbl: 'B5', freq: '5.02 kHz', gain: 0.0, q: 2.0 },
+          { lbl: 'B6 HShv', freq: '10.0 kHz', gain: 0.0, q: 2.0 }
+        ],
+        busComp: { on: true, thr: '-22.0 dB', ratio: '2.5:1', gain: '+10.0 dB', att: '10 ms', rel: '30 ms', grBase: 3.1 }
+      },
+      umikData: {
+        device: 'miniDSP UMIK-1 (48 kHz · 1ch Mono)',
+        calApplied: false,
+        calFile: '7081234_90deg.txt (수동 등록)',
+        macosVol: '100% (고정 권장)',
+        position: 'X 13.2m, Y 13.6m · 1단계 배치 연동',
+        rmsDbfs: -42.8, peakDbfs: -30.8, cMinusA: 2.1,
+        dba: 82.4, dbc: 84.5, peak: 90.2,
+        rtaBase: [46, 59, 38, 58, 63, 60, 62, 57, 53, 48, 16, 10]
+      },
+      fxSlots: initialFxSlots(),
+      proposals: [
+        {
+          id: 'p1', type: 'x32', paths: ['hall', 'online', 'monitor'], channel: 'CH 07',
+          target: 'CH 07 MAIN · 컴프레서 Release 완화',
+          before: 'Thr -25.5 dB · Rel 11 ms',
+          after: 'Thr -21.0 dB · Rel 80 ms',
+          reason: '릴리즈가 11 ms로 매우 짧아 큰 소리 구간에서 펌핑·거친 질감이 발생할 수 있음 (실기 스냅샷 기준)',
+          checked: true, applied: false, driftable: true
+        },
+        {
+          id: 'p2', type: 'x32', paths: ['hall', 'online'], channel: 'CH 02',
+          target: 'CH 02 CYA · EQ Band 3 (990.9 Hz) 과컷 완화',
+          before: '-8.75 dB (Q 2.5)',
+          after: '-4.5 dB (Q 2.0)',
+          reason: '중역대 991 Hz가 -8.75 dB 깊게 깎여 보컬 핵심 배음과 가사 밀도가 약해짐',
+          checked: true, applied: false
+        },
+        {
+          id: 'p3', type: 'x32', paths: ['online'], channel: 'FX 1',
+          target: 'FX 1 Rich Plate · 방송 버스(Bus 11–12) 리턴',
+          before: '-5.0 dB (현장 +0.2 dB 유지)',
+          after: '-2.5 dB (온라인 전용)',
+          reason: '현장 울림(+0.2 dB)은 유지하고 방송 버스(Bus 11–12 PC-L/R) 잔향감만 보강',
+          checked: true, applied: false
+        },
+        {
+          id: 'p4', type: 'x32', paths: ['hall', 'online'], channel: 'CH 22',
+          target: 'CH 22 Piano · EQ Band 4 (HShv 1.06 kHz) 정리',
+          before: '-6.25 dB (HShv 1.06 kHz)',
+          after: '-2.5 dB (HShv 2.2 kHz)',
+          reason: '1 kHz 이상 전 대역이 -6.25 dB 눌려 피아노 어택이 먹먹하게 들리는 경향 완화',
+          checked: true, applied: false
+        },
+        {
+          id: 'p5', type: 'manual', paths: ['hall'], channel: 'UMIK-1',
+          target: '현장 점검 · UMIK-1 보정 파일(.txt) 수동 등록',
+          before: 'X32 적용 제외',
+          after: '사람이 직접 확인',
+          reason: 'UMIK-1 USB 시리얼이 "1"로 고정되어 자동 조회 불가 · 마이크 본체 7자리 시리얼의 .txt 등록 및 macOS 입력 볼륨 고정 권장',
+          checked: false, applied: false
+        }
+      ],
+      confirmSelection: {},
+      activeChatId: 'chat-1',
+      chatSeq: 3,
+      chats: [
+        {
+          id: 'chat-1',
+          title: '실기 X32(192.168.0.75) · 보컬/피아노 정리',
+          updatedAt: '오후 1:52',
+          messages: [
+            {
+              role: 'user',
+              text: '현재 X32 설정이랑 UMIK-1 기준으로 보컬이랑 피아노 톤을 먼저 점검해 줘.',
+              time: '오후 1:50'
+            },
+            {
+              role: 'ai',
+              text: 'X32-02-F4-44(FW 4.06) 실기 값을 읽었습니다. CH 07 MAIN 컴프 릴리즈(11 ms), CH 02 CYA 991 Hz 과컷(-8.75 dB), CH 22 Piano 1.06 kHz 하이셸프(-6.25 dB)와 Bus 11–12(PC-L/R) FX 1 리턴 조정안을 아래에 정리했습니다. 현재 X-USB는 미연결 상태이므로 정밀 LUFS는 제외했습니다.',
+              time: '오후 1:52',
+              actionLabel: '1분 구간 다시 수집하고 아래 결과 보기'
+            }
+          ]
+        },
+        {
+          id: 'chat-2',
+          title: 'Bus 11–12(PC) 방송 잔향 · X-USB 안내',
+          updatedAt: '오전 11:20',
+          messages: [
+            {
+              role: 'user',
+              text: 'X-USB가 안 꽂혀 있어도 방송 버스 설정은 볼 수 있나요?',
+              time: '오전 11:18'
+            },
+            {
+              role: 'ai',
+              text: '네, X32 OSC만으로 방송 버스인 Bus 11–12(PC-L/PC-R)의 6-Band EQ, 컴프레서, 실시간 레벨/GR, FX 리턴(-5.0 dB)을 모두 조회할 수 있습니다. 정밀 YouTube LUFS와 클리핑 측정만 X-USB 연결이 필요합니다.',
+              time: '오전 11:20',
+              actionLabel: '2분 구간 수집하고 아래 결과 보기'
+            }
+          ]
+        }
+      ]
+    };
+
+    // ---------- Rendering ----------
+    function renderSignals() {
+      const { x32, usb, mic } = state.signals;
+      const count = [x32, usb, mic].filter(Boolean).length;
+      document.getElementById('topConnText').textContent = `연결 ${count}/3`;
+      document.getElementById('topConnDot').className = `dot ${count === 3 ? 'good' : count > 0 ? 'warn' : 'bad'}`;
+
+      document.getElementById('sigX32').innerHTML = `<span class="dot ${x32 ? 'good' : 'bad'}"></span>${x32 ? 'X32 연결됨' : 'X32 끊김'}`;
+      document.getElementById('sigUsb').innerHTML = usb
+        ? `<span class="dot good"></span>USB 방송 수신`
+        : x32
+          ? `<span class="dot warn"></span>X-USB 미연결 (OSC 대체)`
+          : `<span class="dot bad"></span>USB 신호 누락`;
+      document.getElementById('sigMic').innerHTML = `<span class="dot ${mic ? 'good' : 'bad'}"></span>${mic ? 'UMIK-1 수신' : 'UMIK-1 누락'}`;
+
+      document.getElementById('busMain').classList.toggle('lost', !x32);
+      document.getElementById('busUsb').classList.toggle('lost', !usb && !x32);
+      document.getElementById('busUsb').classList.toggle('warn', !usb && x32);
+      document.getElementById('busMic').classList.toggle('lost', !mic);
+      document.getElementById('busMain').classList.toggle('selected', state.selectedBus === 'main');
+      document.getElementById('busUsb').classList.toggle('selected', state.selectedBus === 'usb');
+      document.getElementById('busMic').classList.toggle('selected', state.selectedBus === 'mic');
+
+      const usbLbl = document.getElementById('busUsbLabel');
+      if (usbLbl) usbLbl.textContent = usb ? 'USB 방송' : x32 ? '방송 (OSC)' : 'USB 방송';
+      if (!x32) document.getElementById('busMainVal').textContent = '확인 불가';
+      if (!usb && !x32) document.getElementById('busUsbVal').textContent = '신호 없음';
+      if (!mic) document.getElementById('busMicVal').textContent = '신호 없음';
+
+      updateApplyButton();
+    }
+
+    function renderChannels() {
+      const wrap = document.getElementById('chList');
+      wrap.innerHTML = state.channels.map((c, idx) => `
+        <button class="ch-row ${c.peak ? 'alert' : ''} ${state.selectedChannel === c.ch ? 'selected' : ''}"
+                onclick="selectChannel('${c.ch}')">
+          <div class="ch-top">
+            <div class="ch-id-wrap">
+              <span class="ch-num">${c.ch}</span>
+              <span class="ch-name">${c.name}</span>
+            </div>
+            ${c.muted ? `<span class="badge neutral">MUTE</span>` : c.peak ? `<span class="badge warn">릴리즈 주의</span>` : `<span class="ch-role">${c.role}</span>`}
+          </div>
+          <div class="ch-meter-row">
+            <div class="meter-track"><div class="meter-fill" id="mfill-${idx}" style="width:40%"></div></div>
+            <span class="ch-db num" id="mdb-${idx}">${state.signals.x32 ? c.base.toFixed(1) + ' dB' : '--'}</span>
+          </div>
+        </button>
+      `).join('');
+    }
+
+    function parseFreqHz(str) {
+      const m = String(str).match(/([\d.]+)\s*(k?Hz)/i);
+      if (!m) return 1000;
+      const v = parseFloat(m[1]);
+      return m[2].toLowerCase() === 'khz' ? v * 1000 : v;
+    }
+
+    function buildEqSvg(bands, widthPx) {
+      const w = Math.max(280, Math.round(widthPx || 520));
+      const h = 136;
+      const padL = 34, padR = 14, padT = 16, padB = 22;
+      const plotW = w - padL - padR;
+      const plotH = h - padT - padB;
+      const midY = padT + plotH / 2;
+      const peakGain = Math.max(6, ...bands.map(b => Math.abs(b.gain)));
+      const maxDb = peakGain > 7 ? 16 : 8; // 실기 -15 dB 컷 등 깊은 EQ도 클리핑 없이 표시
+
+      const minLog = Math.log10(20);
+      const maxLog = Math.log10(20000);
+      const freqToX = hz => padL + ((Math.log10(Math.max(20, Math.min(20000, hz))) - minLog) / (maxLog - minLog)) * plotW;
+      const dbToY = db => Math.max(padT + 4, Math.min(padT + plotH - 4, midY - (db / maxDb) * (plotH / 2)));
+
+      const parsed = bands.map(b => ({ ...b, hz: parseFreqHz(b.freq) }));
+
+      // Sum smooth bell curves across log-frequency axis
+      const samples = 120;
+      const pathPts = [];
+      for (let i = 0; i <= samples; i++) {
+        const t = i / samples;
+        const logF = minLog + t * (maxLog - minLog);
+        let totalDb = 0;
+        for (const b of parsed) {
+          const bLog = Math.log10(b.hz);
+          const sigma = 0.28 / Math.sqrt(Math.max(0.6, b.q || 1.5));
+          const diff = (logF - bLog) / sigma;
+          totalDb += b.gain * Math.exp(-0.5 * diff * diff);
+        }
+        const x = padL + t * plotW;
+        const y = dbToY(totalDb);
+        pathPts.push([x, y]);
+      }
+
+      const lineD = pathPts.map((p, i) => `${i === 0 ? 'M' : 'L'} ${p[0].toFixed(1)} ${p[1].toFixed(1)}`).join(' ');
+      const areaD = `${lineD} L ${(padL + plotW).toFixed(1)} ${midY.toFixed(1)} L ${padL.toFixed(1)} ${midY.toFixed(1)} Z`;
+
+      const vTicks = [
+        { hz: 100, lbl: '100' },
+        { hz: 500, lbl: '500' },
+        { hz: 2000, lbl: '2k' },
+        { hz: 10000, lbl: '10k' }
+      ];
+      const vGrid = vTicks.map(t => {
+        const x = freqToX(t.hz);
+        return `
+          <line x1="${x.toFixed(1)}" y1="${padT}" x2="${x.toFixed(1)}" y2="${padT + plotH}" stroke="var(--hairline)" />
+          <text x="${x.toFixed(1)}" y="${h - 6}" fill="var(--text-muted)" font-size="10" font-family="var(--font-mono)" text-anchor="middle">${t.lbl}</text>
+        `;
+      }).join('');
+
+      const hTicks = maxDb > 8
+        ? [{ db: 12, lbl: '+12' }, { db: 0, lbl: '0' }, { db: -12, lbl: '-12' }]
+        : [{ db: 6, lbl: '+6' }, { db: 0, lbl: '0' }, { db: -6, lbl: '-6' }];
+      const hGrid = hTicks.map(t => {
+        const y = dbToY(t.db);
+        const dash = t.db === 0 ? 'stroke="var(--hairline-strong)" stroke-dasharray="3 3"' : 'stroke="var(--hairline)"';
+        return `
+          <line x1="${padL}" y1="${y.toFixed(1)}" x2="${padL + plotW}" y2="${y.toFixed(1)}" ${dash} />
+          <text x="${padL - 6}" y="${(y + 3.5).toFixed(1)}" fill="var(--text-muted)" font-size="10" font-family="var(--font-mono)" text-anchor="end">${t.lbl}</text>
+        `;
+      }).join('');
+
+      const dots = parsed.map((b, idx) => {
+        const x = freqToX(b.hz);
+        const y = dbToY(b.gain);
+        const fill = b.changed ? 'var(--sig-good)' : Math.abs(b.gain) >= 3 ? 'var(--sig-warn)' : 'var(--link)';
+        return `
+          <circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="5.5" fill="${fill}" stroke="var(--tile-bg)" stroke-width="2" />
+          <text x="${x.toFixed(1)}" y="${(y - 9).toFixed(1)}" fill="var(--text-secondary)" font-size="9.5" font-family="var(--font-mono)" text-anchor="middle">${idx + 1}</text>
+        `;
+      }).join('');
+
+      return `
+        <svg viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" aria-label="4밴드 파라메트릭 EQ 곡선">
+          ${vGrid}
+          ${hGrid}
+          <path d="${areaD}" fill="var(--sig-blue-bg)" opacity="0.55" />
+          <path d="${lineD}" fill="none" stroke="var(--link)" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" />
+          ${dots}
+        </svg>
+      `;
+    }
+
+    function updateEqCanvas() {
+      const wrap = document.getElementById('eqSvgWrap');
+      if (!wrap) return;
+      let bands = null;
+      if (state.selectedBus === 'main') bands = state.mainBus.eq;
+      else if (state.selectedBus === 'usb') bands = state.usbBus.busEq;
+      else {
+        const c = state.channels.find(x => x.ch === state.selectedChannel) || state.channels[0];
+        bands = c.eq;
+      }
+      wrap.innerHTML = buildEqSvg(bands, wrap.clientWidth);
+    }
+
+    function renderRtaBlock(idPrefix, baseArr, peakIdx) {
+      const labels = ['63', '125', '250', '500', '800', '1k', '1.6k', '2k', '2.8k', '4k', '8k', '16k'];
+      return `
+        <div class="rta-wrap">
+          <div class="rta-bars">
+            ${baseArr.map((v, i) => `
+              <div class="rta-col">
+                <div class="rta-bar ${i === peakIdx ? 'peak' : ''}" id="${idPrefix}-${i}" style="height:${v}%"></div>
+              </div>
+            `).join('')}
+          </div>
+          <div class="rta-labels">${labels.map(l => `<span>${l}</span>`).join('')}</div>
+        </div>
+      `;
+    }
+
+    function renderChannelDetail() {
+      const el = document.getElementById('channelDetailTile');
+
+      // 1) X32 Main LR (현장 출력)
+      if (state.selectedBus === 'main') {
+        if (!state.signals.x32) {
+          el.innerHTML = `
+            <div class="tile-head">
+              <div><div class="eyebrow">X32 현장 마스터</div><h2 class="tile-title">X32 현장 (Main LR)</h2></div>
+              <span class="badge bad">X32 끊김</span>
+            </div>
+            <div class="sub-card" style="flex:1;display:grid;place-items:center;color:var(--text-muted);text-align:center">
+              X32 연결이 끊겨 Main LR 설정(EQ·컴프레서·인서트)을 읽을 수 없습니다.
+            </div>`;
+          return;
+        }
+        const m = state.mainBus;
+        el.innerHTML = `
+          <div class="tile-head">
+            <div>
+              <div class="eyebrow">출력 경로 상세 · X32 OSC 실시간 조회</div>
+              <h2 class="tile-title">X32 현장 <span style="font-size:14px;font-weight:400;color:var(--text-muted)">· Main LR 마스터</span></h2>
+            </div>
+            <button class="util-btn" onclick="openChatModal('현장 Main LR 전체 톤과 울림을 분석해줘', 'X32 현장 (Main LR)')">✦ 현장 AI 문의</button>
+          </div>
+          <div class="detail-grid">
+            <div class="sub-card">
+              <div class="sub-card-head"><span class="sub-card-title">마스터 상태 · 인서트</span><span class="badge blue">현장 주 스피커</span></div>
+              <div class="kv-row num">
+                <div class="kv-cell"><div class="kv-k">Main Fader</div><div class="kv-v">${m.fader}</div></div>
+                <div class="kv-cell"><div class="kv-k">출력 상태</div><div class="kv-v" style="color:var(--sig-good)">${m.mute}</div></div>
+                <div class="kv-cell"><div class="kv-k">Mono / Center</div><div class="kv-v">${m.mono}</div></div>
+                <div class="kv-cell"><div class="kv-k">인서트</div><div class="kv-v" style="font-size:12px">${m.insert}</div></div>
+              </div>
+            </div>
+            <div class="sub-card">
+              <div class="sub-card-head"><span class="sub-card-title">Main LR 6-Band 파라메트릭 EQ</span><span class="badge good">EQ ON</span></div>
+              <div class="eq-svg-wrap" id="eqSvgWrap"></div>
+              <div class="eq-bands num" style="grid-template-columns:repeat(3,1fr)">
+                ${m.eq.map(b => `
+                  <div class="eq-band">
+                    <div class="eq-band-lbl">${b.lbl} · Q ${b.q}</div>
+                    <div style="font-weight:600;margin-top:2px">${b.freq} · ${b.gain > 0 ? '+' : ''}${b.gain.toFixed(1)} dB</div>
+                  </div>
+                `).join('')}
+              </div>
+            </div>
+            <div class="sub-card">
+              <div class="sub-card-head"><span class="sub-card-title">Main LR 버스 컴프레서</span><span class="badge good">COMP ON</span></div>
+              <div class="kv-row num">
+                <div class="kv-cell"><div class="kv-k">Threshold</div><div class="kv-v">${m.comp.thr}</div></div>
+                <div class="kv-cell"><div class="kv-k">Ratio</div><div class="kv-v">${m.comp.ratio}</div></div>
+                <div class="kv-cell"><div class="kv-k">Attack</div><div class="kv-v">${m.comp.att}</div></div>
+                <div class="kv-cell"><div class="kv-k">Release</div><div class="kv-v">${m.comp.rel}</div></div>
+              </div>
+              <div class="gr-row">
+                <span style="color:var(--text-muted)">실시간 GR</span>
+                <div class="gr-track"><div class="gr-fill" id="detailGrBar" style="width:14%"></div></div>
+                <span class="num" id="detailGrVal" style="font-family:var(--font-mono);font-weight:600;min-width:56px;text-align:right">-${m.comp.grBase.toFixed(1)} dB</span>
+              </div>
+            </div>
+            <div class="sub-card">
+              <div class="sub-card-head"><span class="sub-card-title">출력 라우팅</span><span class="badge neutral">X32 Out</span></div>
+              <div class="send-list num">
+                ${m.routing.map(r => `
+                  <div class="send-item">
+                    <div class="send-top"><span style="font-weight:600">${r.name}</span><span style="font-family:var(--font-mono)">${r.val}</span></div>
+                    <div class="send-bar"><div class="send-fill" style="width:${r.pct}%"></div></div>
+                  </div>
+                `).join('')}
+              </div>
+            </div>
+          </div>`;
+        updateEqCanvas();
+        return;
+      }
+
+      // 2) USB Broadcast Input + X32 Bus 11-12 (PC-L / PC-R) — supports X-USB fallback via OSC
+      if (state.selectedBus === 'usb') {
+        if (!state.signals.usb && !state.signals.x32) {
+          el.innerHTML = `
+            <div class="tile-head">
+              <div><div class="eyebrow">온라인 방송 경로</div><h2 class="tile-title">USB 방송 · Bus 11–12</h2></div>
+              <span class="badge bad">신호 누락</span>
+            </div>
+            <div class="sub-card" style="flex:1;display:grid;place-items:center;color:var(--text-muted);text-align:center">
+              X-USB와 X32 연결이 모두 끊겨 방송 경로 정보를 읽을 수 없습니다.
+            </div>`;
+          return;
+        }
+        const u = state.usbBus;
+        const hasUsb = state.signals.usb;
+        el.innerHTML = `
+          <div class="tile-head">
+            <div>
+              <div class="eyebrow">${hasUsb ? '방송 PC USB 오디오 측정 + X32 Bus 11–12' : 'X-USB 미연결 · X32 OSC 대체 조회 (Bus 11–12)'}</div>
+              <h2 class="tile-title">방송 경로 <span style="font-size:14px;font-weight:400;color:var(--text-muted)">· ${u.busName}</span></h2>
+            </div>
+            <button class="util-btn" onclick="openChatModal('Bus 11-12(PC-L/R) 방송 잔향과 톤 개선안을 제안해줘', '방송 경로 (Bus 11–12)')">✦ 방송 AI 문의</button>
+          </div>
+          <div class="detail-grid">
+            <div class="sub-card">
+              <div class="sub-card-head">
+                <span class="sub-card-title">${hasUsb ? '방송 PC 실시간 음량 · 밸런스 (sounddevice)' : 'Bus 11–12 (PC-L/R) 실시간 상태 · X-USB 미연결'}</span>
+                <span class="badge ${hasUsb ? 'good' : 'warn'}">${hasUsb ? u.sampleRate : 'OSC 대체 · 정밀 LUFS 불가'}</span>
+              </div>
+              <div class="kv-row num">
+                <div class="kv-cell"><div class="kv-k">Bus 페이더</div><div class="kv-v">${u.fader}</div></div>
+                <div class="kv-cell"><div class="kv-k">YouTube LUFS</div><div class="kv-v" id="usbLufsVal" style="${hasUsb ? '' : 'font-size:12px;color:var(--sig-warn)'}">${hasUsb ? u.lufs : 'X-USB 필요'}</div></div>
+                <div class="kv-cell"><div class="kv-k">L/R 밸런스</div><div class="kv-v">${u.balance}</div></div>
+                <div class="kv-cell"><div class="kv-k">PC 클리핑</div><div class="kv-v" style="color:${hasUsb ? 'var(--sig-good)' : 'var(--sig-warn)'};${hasUsb ? '' : 'font-size:12px'}">${hasUsb ? u.clips + ' 회' : 'X-USB 필요'}</div></div>
+              </div>
+            </div>
+            <div class="sub-card">
+              <div class="sub-card-head">
+                <span class="sub-card-title">X32 방송 버스 (Bus 11–12 · PC-L/R) 6-Band EQ</span>
+                <span class="badge ${state.signals.x32 ? 'good' : 'warn'}">${state.signals.x32 ? 'EQ ON · 실기 값' : 'X32 미연결'}</span>
+              </div>
+              <div class="eq-svg-wrap" id="eqSvgWrap"></div>
+              <div class="eq-bands num" style="grid-template-columns:repeat(3,1fr)">
+                ${u.busEq.map(b => `
+                  <div class="eq-band">
+                    <div class="eq-band-lbl">${b.lbl} · Q ${b.q}</div>
+                    <div style="font-weight:600;margin-top:2px">${b.freq} · ${b.gain > 0 ? '+' : ''}${b.gain.toFixed(1)} dB</div>
+                  </div>
+                `).join('')}
+              </div>
+            </div>
+            <div class="sub-card">
+              <div class="sub-card-head">
+                <span class="sub-card-title">Bus 11–12 컴프레서 · ${hasUsb ? 'USB 방송 RTA' : 'X32 내장 RTA (/meters/15)'}</span>
+                <span class="badge ${hasUsb ? 'neutral' : 'warn'}">${hasUsb ? 'OBS 입력 직전' : '단일 소스 종속'}</span>
+              </div>
+              <div class="gr-row" style="margin-top:0;margin-bottom:10px">
+                <span style="color:var(--text-muted)">실시간 GR (${u.busComp.thr} · ${u.busComp.ratio})</span>
+                <div class="gr-track"><div class="gr-fill" id="detailGrBar" style="width:20%"></div></div>
+                <span class="num" id="detailGrVal" style="font-family:var(--font-mono);font-weight:600;min-width:56px;text-align:right">-${u.busComp.grBase.toFixed(1)} dB</span>
+              </div>
+              ${renderRtaBlock('usbRta', [48, 56, 62, 60, 58, 62, 60, 55, 52, 49, 44, 34], -1)}
+              <div style="margin-top:8px;font-size:11.5px;color:var(--text-muted)">
+                Bus 11–12 Comp: Thr ${u.busComp.thr} · Ratio ${u.busComp.ratio} · Gain ${u.busComp.gain} · Att ${u.busComp.att} / Rel ${u.busComp.rel} · ${hasUsb ? '최종 판단은 실제 YouTube 송출 확인' : '상단 X-USB 칩 클릭 시 USB 연결 모드 미리보기'}
+              </div>
+            </div>
+          </div>`;
+        updateEqCanvas();
+        return;
+      }
+
+      // 3) UMIK-1 Measurement Microphone (객석 측정)
+      if (state.selectedBus === 'mic') {
+        if (!state.signals.mic) {
+          el.innerHTML = `
+            <div class="tile-head">
+              <div><div class="eyebrow">객석 음향 측정</div><h2 class="tile-title">UMIK-1 객석</h2></div>
+              <span class="badge bad">신호 누락</span>
+            </div>
+            <div class="sub-card" style="flex:1;display:grid;place-items:center;color:var(--text-muted);text-align:center">
+              UMIK-1 측정 마이크 입력이 끊겨 객석 음압·주파수 응답을 수집할 수 없습니다.
+            </div>`;
+          return;
+        }
+        const m = state.umikData;
+        const cal = m.calApplied;
+        el.innerHTML = `
+          <div class="tile-head">
+            <div>
+              <div class="eyebrow">객석 실시간 음향 측정 · ${m.device}</div>
+              <h2 class="tile-title">UMIK-1 객석 <span style="font-size:14px;font-weight:400;color:var(--text-muted)">· ${cal ? '절대 SPL 모드' : '상대 dBFS 실측 모드'}</span></h2>
+            </div>
+            <button class="util-btn" onclick="openChatModal('UMIK-1 객석 측정에서 대역 밸런스와 공진을 점검해줘', 'UMIK-1 객석')">✦ 객석 AI 문의</button>
+          </div>
+          <div class="detail-grid">
+            <div class="sub-card">
+              <div class="sub-card-head">
+                <span class="sub-card-title">${cal ? '실시간 객석 음압 (보정 SPL)' : '실시간 원시 입력 (보정 파일 미등록 · 실측치)'}</span>
+                <div style="display:flex;gap:6px;align-items:center">
+                  <span class="badge ${cal ? 'good' : 'warn'}">${cal ? '보정 .txt 적용됨' : '보정 .txt 미등록'}</span>
+                  <button class="text-link" style="font-size:12px;padding:2px 4px" onclick="toggleUmikCal()">${cal ? '미등록 보기' : '보정 적용 테스트'}</button>
+                </div>
+              </div>
+              <div class="kv-row num">
+                <div class="kv-cell"><div class="kv-k">${cal ? '현재 음압 (dBA)' : '실측 RMS (dBFS)'}</div><div class="kv-v" id="umikDbaVal">${cal ? m.dba.toFixed(1) + ' dBA' : m.rmsDbfs.toFixed(1) + ' dBFS'}</div></div>
+                <div class="kv-cell"><div class="kv-k">${cal ? '저역 포함 (dBC)' : '실측 Peak (dBFS)'}</div><div class="kv-v" id="umikDbcVal">${cal ? m.dbc.toFixed(1) + ' dBC' : m.peakDbfs.toFixed(1) + ' dBFS'}</div></div>
+                <div class="kv-cell"><div class="kv-k">저역 비중 (C−A)</div><div class="kv-v">+${(cal ? m.dbc - m.dba : m.cMinusA).toFixed(1)} dB</div></div>
+                <div class="kv-cell"><div class="kv-k">macOS 입력 볼륨</div><div class="kv-v" style="font-size:12px">${m.macosVol}</div></div>
+              </div>
+            </div>
+            <div class="sub-card">
+              <div class="sub-card-head">
+                <span class="sub-card-title">객석 실시간 1/3 옥타브 RTA (48 kHz PCM FFT)</span>
+                <span class="badge neutral">${cal ? '보정 곡선 반영' : '원시 상대 스펙트럼'}</span>
+              </div>
+              ${renderRtaBlock('umikRta', m.rtaBase, 4)}
+              <div style="margin-top:8px;font-size:12px;color:var(--text-secondary)">
+                ${cal
+                  ? '보정 파일(.txt Sens Factor) 적용 시 20 Hz~20 kHz 절대 음압(dBA/dBC) 및 공진 피크를 표시합니다.'
+                  : '2026-12-20 실기 무음 실내 PCM 측정 기준(800 Hz~1.6 kHz -58 dBFS). 절대 SPL을 보려면 miniDSP .txt 파일을 수동 등록하세요.'}
+              </div>
+            </div>
+            <div class="sub-card">
+              <div class="sub-card-head"><span class="sub-card-title">측정 조건 · 설치 위치 (1단계 배치 연동)</span><span class="badge neutral">USB Serial = "1" 고정</span></div>
+              <div class="kv-row" style="grid-template-columns:repeat(3,1fr)">
+                <div class="kv-cell"><div class="kv-k">장치</div><div class="kv-v" style="font-size:12px">${m.device}</div></div>
+                <div class="kv-cell"><div class="kv-k">보정 파일</div><div class="kv-v" style="font-size:12px;color:${cal ? 'var(--sig-good)' : 'var(--sig-warn)'}">${cal ? m.calFile : '미등록 (.txt 수동 지정)'}</div></div>
+                <div class="kv-cell"><div class="kv-k">공간 배치 위치</div><div class="kv-v" style="font-size:12px">${m.position}</div></div>
+              </div>
+              <div style="margin-top:8px;font-size:11.5px;color:var(--text-muted)">
+                ※ UMIK-1은 USB 시리얼이 "1"로 고정되어 자동 조회가 불가하며, macOS 입력 볼륨 변경 시 SPL 기준이 변동됩니다.
+              </div>
+            </div>
+          </div>`;
+        return;
+      }
+
+      // 4) Default: Selected Input Channel Detail
+      const c = state.channels.find(x => x.ch === state.selectedChannel) || state.channels[0];
+      if (!state.signals.x32) {
+        el.innerHTML = `
+          <div class="tile-head">
+            <div><div class="eyebrow">채널 상세 설정</div><h2 class="tile-title">${c.ch} ${c.name}</h2></div>
+            <span class="badge bad">X32 끊김</span>
+          </div>
+          <div class="sub-card" style="flex:1;display:grid;place-items:center;color:var(--text-muted);text-align:center">
+            X32 제어 연결이 끊겨 채널 상세 설정(Gain·EQ·컴프레서·Bus)을 읽을 수 없습니다.
+          </div>
+        `;
+        return;
+      }
+
+      const grPct = Math.min(100, (c.comp.grBase / 15) * 100);
+      el.innerHTML = `
+        <div class="tile-head">
+          <div>
+            <div class="eyebrow">선택 채널 상세 설정 · X32 이름(${c.name}) / 2단계 역할(${c.role})</div>
+            <h2 class="tile-title">${c.ch} ${c.name} <span style="font-size:14px;font-weight:400;color:var(--text-muted)">· ${c.role}</span></h2>
+          </div>
+          <button class="util-btn" onclick="askAboutChannel('${c.ch}', '${c.name}')">✦ 이 채널 AI 문의</button>
+        </div>
+
+        <div class="detail-grid">
+          <!-- Gain / Preamp -->
+          <div class="sub-card">
+            <div class="sub-card-head">
+              <span class="sub-card-title">프리앰프 (/headamp) · 입력 게인</span>
+              <span class="badge ${c.insert && c.insert !== '없음' ? 'blue' : 'neutral'}">${c.insert && c.insert !== '없음' ? 'Insert: ' + c.insert : 'HA Gain 변경 시 전 경로 영향'}</span>
+            </div>
+            <div class="kv-row num">
+              <div class="kv-cell"><div class="kv-k">HA Gain</div><div class="kv-v">${c.gain}</div></div>
+              <div class="kv-cell"><div class="kv-k">HPF (Low Cut)</div><div class="kv-v">${c.hpf}</div></div>
+              <div class="kv-cell"><div class="kv-k">팬텀 (+48V)</div><div class="kv-v">${c.phantom}</div></div>
+              <div class="kv-cell"><div class="kv-k">채널 페이더</div><div class="kv-v">${c.fader}</div></div>
+            </div>
+          </div>
+
+          <!-- 4-Band EQ -->
+          <div class="sub-card">
+            <div class="sub-card-head">
+              <span class="sub-card-title">4-Band 파라메트릭 EQ</span>
+              <span class="badge ${c.eqOn ? 'good' : 'neutral'}">${c.eqOn ? 'EQ ON' : 'EQ BYPASS'}</span>
+            </div>
+            <div class="eq-svg-wrap" id="eqSvgWrap"></div>
+            <div class="eq-bands num">
+              ${c.eq.map(b => `
+                <div class="eq-band">
+                  <div class="eq-band-lbl">${b.lbl} · Q ${b.q}</div>
+                  <div style="font-weight:600;margin-top:2px;color:${b.changed ? 'var(--sig-good)' : Math.abs(b.gain) >= 3 ? 'var(--sig-warn)' : 'var(--text-primary)'}">
+                    ${b.freq} · ${b.gain > 0 ? '+' : ''}${b.gain.toFixed(1)} dB
+                  </div>
+                </div>
+              `).join('')}
+            </div>
+          </div>
+
+          <!-- Compressor -->
+          <div class="sub-card">
+            <div class="sub-card-head">
+              <span class="sub-card-title">컴프레서 (Dynamics)</span>
+              ${c.comp.warn
+                ? `<span class="badge warn">⚠ 과압축 감지</span>`
+                : `<span class="badge ${c.comp.on ? 'good' : 'neutral'}">${c.comp.on ? 'COMP ON' : 'BYPASS'}</span>`}
+            </div>
+            <div class="kv-row num">
+              <div class="kv-cell"><div class="kv-k">Threshold</div><div class="kv-v ${c.comp.changed ? 'changed' : c.comp.warn ? 'warn' : ''}">${c.comp.thr}</div></div>
+              <div class="kv-cell"><div class="kv-k">Ratio</div><div class="kv-v ${c.comp.changed ? 'changed' : c.comp.warn ? 'warn' : ''}">${c.comp.ratio}</div></div>
+              <div class="kv-cell"><div class="kv-k">Attack</div><div class="kv-v">${c.comp.att}</div></div>
+              <div class="kv-cell"><div class="kv-k">Release</div><div class="kv-v">${c.comp.rel}</div></div>
+            </div>
+            <div class="gr-row">
+              <span style="color:var(--text-muted)">실시간 GR</span>
+              <div class="gr-track"><div class="gr-fill" id="detailGrBar" style="width:${grPct}%;background:${c.comp.warn ? 'var(--sig-bad)' : 'var(--sig-warn)'}"></div></div>
+              <span class="num" id="detailGrVal" style="font-family:var(--font-mono);font-weight:600;min-width:56px;text-align:right">-${c.comp.grBase.toFixed(1)} dB</span>
+            </div>
+          </div>
+
+          <!-- Bus & FX Sends -->
+          <div class="sub-card">
+            <div class="sub-card-head">
+              <span class="sub-card-title">버스 · 이펙트 전송량 (Bus / FX Sends)</span>
+              <span class="badge neutral">출력 라우팅</span>
+            </div>
+            <div class="send-list num">
+              ${c.sends.map(s => `
+                <div class="send-item">
+                  <div class="send-top">
+                    <span style="font-weight:600">${s.name}</span>
+                    <span style="font-family:var(--font-mono);color:var(--text-secondary)">${s.val} <span style="font-size:10.5px;color:var(--text-muted)">(${s.mode})</span></span>
+                  </div>
+                  <div class="send-bar"><div class="send-fill" style="width:${s.pct}%"></div></div>
+                </div>
+              `).join('')}
+            </div>
+          </div>
+        </div>
+      `;
+      updateEqCanvas();
+    }
+
+    function renderGlobalFx() {
+      const el = document.getElementById('globalFxTile');
+      if (!state.signals.x32) {
+        el.innerHTML = `
+          <div class="tile-head">
+            <div><div class="eyebrow">전체 세팅 · 이펙트</div><h2 class="tile-title">마스터 버스 & FX</h2></div>
+            <span class="badge bad">X32 끊김</span>
+          </div>
+          <div class="sub-card" style="flex:1;display:grid;place-items:center;color:var(--text-muted);text-align:center">
+            X32 연결 복구 후 마스터 버스 및 FX 슬롯 정보를 불러옵니다.
+          </div>
+        `;
+        return;
+      }
+
+      el.innerHTML = `
+        <div class="tile-head">
+          <div>
+            <div class="eyebrow">전체 믹스 · 라우팅 · 이펙트 (실기 값)</div>
+            <h2 class="tile-title">전체 세팅 & FX (1–8)</h2>
+          </div>
+          <span class="badge good">X32 OSC 동기화</span>
+        </div>
+
+        <div class="global-stack">
+          <div class="sub-card">
+            <div class="sub-card-head">
+              <span class="sub-card-title">마스터 · 출력 버스 상태</span>
+              <span class="badge neutral">Out 15–16 · CARD</span>
+            </div>
+            <div class="mix-row">
+              <div class="mix-item">
+                <div>
+                  <div class="mix-title">Main LR · 현장 주 스피커 (Out 15–16)</div>
+                  <div class="mix-sub">Fader +1.4 dB · FX 8 GEQ (PRE) · Comp -23 dB (3:1)</div>
+                </div>
+                <span class="badge blue">현장</span>
+              </div>
+              <div class="mix-item">
+                <div>
+                  <div class="mix-title">Bus 11–12 · PC-L / PC-R (방송 버스)</div>
+                  <div class="mix-sub">Fader -9.1 dB · 6-Band EQ·Comp ON · CARD UOUT1–8</div>
+                </div>
+                <span class="badge ${state.signals.usb ? 'good' : 'warn'}">${state.signals.usb ? '온라인' : 'OSC만'}</span>
+              </div>
+              <div class="mix-item">
+                <div>
+                  <div class="mix-title">Bus 1–2 · Monitor-L / Monitor-R</div>
+                  <div class="mix-sub">Fader -8.3 dB · Pre-Fader 탭 · EQ ON (무대 영향 주의)</div>
+                </div>
+                <span class="badge warn">모니터</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="sub-card" style="flex:1">
+            <div class="sub-card-head">
+              <span class="sub-card-title">X32 이펙트 슬롯 (FX 1–4 센드 · FX 5–8 인서트)</span>
+              <span class="badge neutral">현장 · Bus 11–12 구분</span>
+            </div>
+            <div class="fx-list">
+              ${state.fxSlots.map(fx => `
+                <div class="fx-card">
+                  <div class="fx-head">
+                    <span class="fx-name">${fx.slot} · ${fx.name}</span>
+                    <div style="display:flex;gap:4px">
+                      ${fx.shared ? `<span class="badge warn">현장·방송 공유</span>` : ''}
+                      <span class="badge ${fx.active ? 'good' : 'neutral'}">${fx.active ? 'ON' : 'MUTE'}</span>
+                    </div>
+                  </div>
+                  <div style="font-size:11.5px;color:var(--text-muted)">${fx.params}</div>
+                  <div class="fx-params num">
+                    <span>현장 리턴: <strong>${fx.hallRet}</strong></span>
+                    <span style="color:${fx.onlineChanged ? 'var(--sig-good)' : 'inherit'}">방송(Bus 11–12): <strong>${fx.onlineRet}</strong></span>
+                  </div>
+                </div>
+              `).join('')}
+              <div class="fx-card" style="background:var(--well-bg)">
+                <div class="fx-head">
+                  <span class="fx-name" style="font-size:12px">인서트 슬롯 (FX 5–8)</span>
+                  <span class="badge neutral">Insert 활성</span>
+                </div>
+                <div style="display:flex;flex-direction:column;gap:3px;font-size:11.5px;color:var(--text-secondary)">
+                  ${insertFxSummary.map(i => `<div><strong>${i.slot} ${i.name}</strong> · <span style="color:var(--text-muted)">${i.target}</span></div>`).join('')}
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    function renderProposals() {
+      const list = document.getElementById('proposalList');
+      const filtered = state.proposals.filter(p => {
+        if (state.filter === 'all') return true;
+        if (state.filter === 'manual') return p.type === 'manual';
+        return p.type === 'x32' && p.paths.includes(state.filter);
+      });
+
+      const counts = {
+        all: state.proposals.length,
+        hall: state.proposals.filter(p => p.type === 'x32' && p.paths.includes('hall')).length,
+        online: state.proposals.filter(p => p.type === 'x32' && p.paths.includes('online')).length,
+        manual: state.proposals.filter(p => p.type === 'manual').length,
+      };
+      document.querySelectorAll('#filterTabs .tab-btn').forEach(btn => {
+        const k = btn.dataset.filter;
+        const labels = { all: '전체', hall: '현장', online: '온라인', manual: '현장 점검' };
+        btn.textContent = `${labels[k]} (${counts[k]})`;
+        btn.classList.toggle('active', k === state.filter);
+      });
+
+      list.innerHTML = filtered.map(p => {
+        const isManual = p.type === 'manual';
+        const pathBadges = [];
+        if (p.paths.includes('hall')) pathBadges.push(`<span class="badge blue">현장</span>`);
+        if (p.paths.includes('online')) pathBadges.push(`<span class="badge good">온라인</span>`);
+        if (p.paths.includes('monitor')) pathBadges.push(`<span class="badge warn">⚠ 무대 모니터 영향</span>`);
+        if (isManual) pathBadges.push(`<span class="badge neutral">수동 점검 · X32 제외</span>`);
+        if (p.applied) pathBadges.push(`<span class="badge good">✓ 적용·재조회 완료</span>`);
+
+        return `
+          <div class="prop-card ${p.checked && !isManual ? 'checked' : ''} ${p.applied ? 'applied' : ''} ${isManual ? 'manual' : ''}">
+            ${isManual
+              ? `<div style="width:28px;height:28px;border-radius:8px;background:var(--tile-bg-alt);display:grid;place-items:center;flex-shrink:0;margin-top:2px">🛠</div>`
+              : `<label class="check-hit" aria-label="${p.target} 선택">
+                   <input type="checkbox" ${p.checked ? 'checked' : ''} onchange="toggleProposal('${p.id}', this.checked)" />
+                 </label>`}
+            <div class="prop-body">
+              <div class="prop-head">
+                <span class="prop-title">${p.target}</span>
+                <div class="prop-badges">${pathBadges.join('')}</div>
+              </div>
+              <div class="diff-box num">
+                <span class="diff-before">${p.before}</span>
+                <span>→</span>
+                <span class="diff-after">${p.after}</span>
+              </div>
+              <div class="prop-reason">${p.reason}</div>
+            </div>
+          </div>
+        `;
+      }).join('');
+
+      updateApplyButton();
+    }
+
+    function updateApplyButton() {
+      const x32Items = state.proposals.filter(p => p.type === 'x32');
+      const selected = x32Items.filter(p => p.checked);
+      document.getElementById('selectedCount').textContent = `선택됨 ${selected.length} / ${x32Items.length}건 (X32 대상)`;
+      const btn = document.getElementById('reviewApplyBtn');
+      btn.disabled = !state.signals.x32 || selected.length === 0;
+      btn.textContent = !state.signals.x32
+        ? 'X32 연결 끊김 (적용 불가)'
+        : `적용 전 확인 · 선택 (${selected.length}건) ›`;
+    }
+
+    function getActiveChat() {
+      return state.chats.find(c => c.id === state.activeChatId) || state.chats[0];
+    }
+
+    function renderChatSessions() {
+      const list = document.getElementById('chatSessionList');
+      if (!list) return;
+      list.innerHTML = state.chats.map(c => `
+        <button type="button" class="session-item ${c.id === state.activeChatId ? 'active' : ''}" onclick="switchChat('${c.id}')">
+          <div class="session-title">${escapeHtml(c.title)}</div>
+          <div class="session-meta">
+            <span>메시지 ${c.messages.length}건</span>
+            <span class="num">${c.updatedAt}</span>
+          </div>
+        </button>
+      `).join('');
+    }
+
+    function renderChat() {
+      const chat = getActiveChat();
+      const log = document.getElementById('chatLog');
+      const sub = document.getElementById('chatSessionSub');
+      if (sub) sub.textContent = `${chat.title} · 메시지 ${chat.messages.length}건`;
+
+      if (chat.messages.length === 0) {
+        log.innerHTML = `
+          <div class="chat-empty">
+            <strong style="color:var(--text-primary);display:block;margin-bottom:6px">새 대화가 시작되었습니다</strong>
+            이전 대화 컨텍스트가 비워졌습니다. 위 빠른 요청을 누르거나 원하는 소리를 입력해 주세요.
+          </div>
+        `;
+      } else {
+        log.innerHTML = chat.messages.map(m => `
+          <div class="msg ${m.role}">
+            <div>${escapeHtml(m.text)}</div>
+            ${m.actionLabel ? `<button class="msg-cta" onclick="captureFromChat(1)">${m.actionLabel}</button>` : ''}
+            <span class="msg-meta num">${m.time}</span>
+          </div>
+        `).join('');
+      }
+      log.scrollTop = log.scrollHeight;
+      renderChatSessions();
+    }
+
+    function toggleChatDrawer() {
+      const drawer = document.getElementById('chatDrawer');
+      const mask = document.getElementById('chatDrawerMask');
+      const btn = document.getElementById('chatMenuBtn');
+      const willOpen = !drawer.classList.contains('open');
+      drawer.classList.toggle('open', willOpen);
+      mask.classList.toggle('open', willOpen);
+      if (btn) btn.setAttribute('aria-expanded', String(willOpen));
+      if (willOpen) renderChatSessions();
+    }
+
+    function closeChatDrawer() {
+      const drawer = document.getElementById('chatDrawer');
+      const mask = document.getElementById('chatDrawerMask');
+      const btn = document.getElementById('chatMenuBtn');
+      if (drawer) drawer.classList.remove('open');
+      if (mask) mask.classList.remove('open');
+      if (btn) btn.setAttribute('aria-expanded', 'false');
+    }
+
+    function createNewChat() {
+      const now = new Date().toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' });
+      const id = 'chat-' + (state.chatSeq++);
+      state.chats.unshift({ id, title: '새 채팅', updatedAt: now, messages: [] });
+      state.activeChatId = id;
+      closeChatDrawer();
+      renderChat();
+      const input = document.getElementById('chatInput');
+      if (input) input.focus();
+      toast('새 채팅을 시작했습니다 (이전 대화는 ☰ 목록에서 이어서 가능)');
+    }
+
+    function switchChat(id) {
+      state.activeChatId = id;
+      closeChatDrawer();
+      renderChat();
+    }
+
+    // ---------- Interactions ----------
+    function toggleTheme() {
+      const light = document.body.classList.toggle('light');
+      document.getElementById('themeBtn').textContent = light ? '☾ 다크' : '☀ 라이트';
+    }
+
+    function toggleSignal(key) {
+      state.signals[key] = !state.signals[key];
+      renderSignals();
+      renderChannels();
+      renderChannelDetail();
+      renderGlobalFx();
+      toast(`${key.toUpperCase()} 상태 변경: ${state.signals[key] ? '정상 수신' : '연결 끊김(누락)'}`);
+    }
+
+    function toggleUmikCal() {
+      state.umikData.calApplied = !state.umikData.calApplied;
+      renderChannelDetail();
+      toast(state.umikData.calApplied
+        ? 'UMIK-1 보정 파일(.txt) 적용 미리보기: 절대 dBA/dBC SPL 표시'
+        : 'UMIK-1 보정 파일 미등록(현재 실기 상태): 원시 dBFS 실측 표시');
+    }
+
+    function toggleMeters() {
+      state.metersRunning = !state.metersRunning;
+      document.getElementById('meterToggleBtn').textContent = state.metersRunning ? '일시정지' : '재개';
+    }
+
+    function selectChannel(ch) {
+      state.selectedBus = null;
+      state.selectedChannel = ch;
+      renderSignals();
+      renderChannels();
+      renderChannelDetail();
+    }
+
+    function selectBus(busKey) {
+      state.selectedBus = busKey;
+      state.selectedChannel = null;
+      renderSignals();
+      renderChannels();
+      renderChannelDetail();
+    }
+
+    function positionChatPopover() {
+      const btn = document.getElementById('chatTriggerBtn');
+      const pop = document.getElementById('chatPopover');
+      if (!btn || !pop) return;
+      const rect = btn.getBoundingClientRect();
+      const rightOffset = Math.max(12, window.innerWidth - rect.right);
+      pop.style.top = `${Math.round(rect.bottom + 8)}px`;
+      pop.style.right = `${Math.round(rightOffset)}px`;
+    }
+
+    function toggleChatPopover() {
+      const pop = document.getElementById('chatPopover');
+      if (pop.classList.contains('open')) closeChatModal();
+      else openChatModal();
+    }
+
+    function openChatModal(prefill, contextLabel) {
+      const pop = document.getElementById('chatPopover');
+      const bd = document.getElementById('chatBackdrop');
+      const trig = document.getElementById('chatTriggerBtn');
+      positionChatPopover();
+      renderChat();
+
+      const ctxBar = document.getElementById('chatContextBar');
+      const ctxTxt = document.getElementById('chatContextText');
+      if (contextLabel) {
+        ctxTxt.textContent = `참조 대상: ${contextLabel}`;
+        ctxBar.classList.add('show');
+      } else if (!prefill) {
+        ctxBar.classList.remove('show');
+      }
+
+      bd.classList.add('open');
+      pop.classList.add('open');
+      pop.setAttribute('aria-hidden', 'false');
+      if (trig) trig.setAttribute('aria-expanded', 'true');
+
+      const input = document.getElementById('chatInput');
+      if (prefill) input.value = prefill;
+      autoResizeChatInput(input);
+      setTimeout(() => input.focus(), 40);
+    }
+
+    function clearChatContext() {
+      document.getElementById('chatContextBar').classList.remove('show');
+    }
+
+    function closeChatModal() {
+      closeChatDrawer();
+      const pop = document.getElementById('chatPopover');
+      const bd = document.getElementById('chatBackdrop');
+      const trig = document.getElementById('chatTriggerBtn');
+      pop.classList.remove('open');
+      bd.classList.remove('open');
+      pop.setAttribute('aria-hidden', 'true');
+      if (trig) trig.setAttribute('aria-expanded', 'false');
+    }
+
+    function askAboutChannel(ch, name) {
+      openChatModal(`${ch} ${name} 현재 설정을 분석해서 개선안을 알려줘`, `${ch} ${name}`);
+    }
+
+    window.addEventListener('keydown', e => {
+      if (e.key === 'Escape' && document.getElementById('chatPopover').classList.contains('open')) {
+        closeChatModal();
+      }
+    });
+    window.addEventListener('resize', () => {
+      updateEqCanvas();
+      if (document.getElementById('chatPopover').classList.contains('open')) {
+        positionChatPopover();
+      }
+    });
+
+    function captureFromChat(mins) {
+      closeChatModal();
+      document.getElementById('aiSection').scrollIntoView({ behavior: 'smooth' });
+      startCapture(mins);
+    }
+
+    function selectDur(btn) {
+      document.querySelectorAll('.dur-chips .chip').forEach(c => c.classList.remove('selected'));
+      btn.classList.add('selected');
+      state.selectedDuration = btn.dataset.dur;
+    }
+
+    function setFilter(f) {
+      state.filter = f;
+      renderProposals();
+    }
+
+    function toggleProposal(id, checked) {
+      const item = state.proposals.find(p => p.id === id);
+      if (item) item.checked = checked;
+      renderProposals();
+    }
+
+    function toggleSelectAll() {
+      const x32Items = state.proposals.filter(p => p.type === 'x32');
+      const allChecked = x32Items.every(p => p.checked);
+      x32Items.forEach(p => p.checked = !allChecked);
+      renderProposals();
+    }
+
+    (function initSpec() {
+      const el = document.getElementById('specBars');
+      for (let i = 0; i < 48; i++) {
+        const b = document.createElement('div');
+        b.className = 'spec-bar';
+        b.style.height = '10px';
+        el.appendChild(b);
+      }
+    })();
+
+    function startCapture(forcedMinutes) {
+      if (state.capturing) return;
+      state.capturing = true;
+      const btn = document.getElementById('captureBtn');
+      const box = document.getElementById('captureProgress');
+      const fill = document.getElementById('progFill');
+      const timer = document.getElementById('captureTimer');
+      const statusTxt = document.getElementById('captureStatusText');
+
+      const missing = [];
+      if (!state.signals.x32) missing.push('X32');
+      if (!state.signals.usb) missing.push('USB 방송');
+      if (!state.signals.mic) missing.push('UMIK-1');
+
+      statusTxt.textContent = missing.length
+        ? `수집 중 (누락 신호: ${missing.join(', ')} 제외하고 진행)`
+        : '할당 10채널 · X32 설정/FX · Bus 11–12 · UMIK-1 동시 수집 중…';
+
+      btn.disabled = true;
+      btn.textContent = '수집·분석 중…';
+      box.classList.add('active');
+
+      const targetMin = forcedMinutes || (state.selectedDuration === 'auto' ? 2 : Number(state.selectedDuration));
+      let step = 0;
+      const iv = setInterval(() => {
+        step += 5;
+        fill.style.width = step + '%';
+        const sec = Math.round((step / 100) * targetMin * 60);
+        timer.textContent = `${String(Math.floor(sec / 60)).padStart(2, '0')}:${String(sec % 60).padStart(2, '0')} / 0${targetMin}:00`;
+        document.querySelectorAll('#specBars .spec-bar').forEach(b => {
+          b.style.height = (5 + Math.random() * 27) + 'px';
+        });
+        if (step >= 100) {
+          clearInterval(iv);
+          state.capturing = false;
+          btn.disabled = false;
+          btn.textContent = '구간 수집 · 분석 시작';
+          box.classList.remove('active');
+          document.getElementById('lastAnalyzed').textContent = `방금 분석 · ${targetMin}분 구간`;
+          state.proposals.forEach(p => { p.applied = false; if (p.type === 'x32') p.checked = true; });
+          renderProposals();
+          toast(`${targetMin}분 구간 분석 완료 — 아래 AI 음향 조정안이 갱신되었습니다.`);
+        }
+      }, 105);
+    }
+
+    // ---------- Pre-Apply Confirmation Modal ----------
+    function openConfirmModal() {
+      const selected = state.proposals.filter(p => p.type === 'x32' && p.checked);
+      state.confirmSelection = {};
+      selected.forEach(p => { state.confirmSelection[p.id] = true; });
+      renderConfirmItems();
+      document.getElementById('confirmDialog').showModal();
+    }
+
+    function closeConfirmModal() {
+      document.getElementById('confirmDialog').close();
+    }
+
+    function updateConfirmSummary() {
+      const items = state.proposals.filter(p => p.type === 'x32' && p.checked);
+      const activeItems = items.filter(p => state.confirmSelection[p.id]);
+      const hallCnt = activeItems.filter(p => p.paths.includes('hall')).length;
+      const onlineCnt = activeItems.filter(p => p.paths.includes('online')).length;
+      const monCnt = activeItems.filter(p => p.paths.includes('monitor')).length;
+
+      document.getElementById('confirmImpactSummary').textContent =
+        `적용 예정 ${activeItems.length}건 · 현장 ${hallCnt} · 온라인 ${onlineCnt}${monCnt ? ` · ⚠ 무대 모니터 영향 ${monCnt}` : ''}`;
+
+      const finalBtn = document.getElementById('finalApplyBtn');
+      finalBtn.disabled = activeItems.length === 0;
+      finalBtn.textContent = activeItems.length > 0
+        ? `선택한 ${activeItems.length}건 X32에 적용`
+        : '적용할 항목을 선택하세요';
+    }
+
+    function setConfirmItem(id, applyIt) {
+      state.confirmSelection[id] = applyIt;
+      // Mutate classes in place so the sliding thumb + color transition plays smoothly
+      const row = document.getElementById(`confirm-row-${id}`);
+      const pill = document.getElementById(`confirm-pill-${id}`);
+      if (row) row.classList.toggle('unchecked', !applyIt);
+      if (pill) pill.classList.toggle('is-skip', !applyIt);
+      updateConfirmSummary();
+    }
+
+    function renderConfirmItems() {
+      const simDrift = document.getElementById('simDriftToggle').checked;
+      document.getElementById('driftBanner').style.display = simDrift ? 'block' : 'none';
+
+      const items = state.proposals.filter(p => p.type === 'x32' && p.checked);
+      const list = document.getElementById('confirmList');
+
+      list.innerHTML = items.map(p => {
+        const willApply = !!state.confirmSelection[p.id];
+        const drifted = simDrift && p.driftable;
+        const badges = [];
+        if (p.paths.includes('hall')) badges.push(`<span class="badge blue">현장</span>`);
+        if (p.paths.includes('online')) badges.push(`<span class="badge good">온라인</span>`);
+        if (p.paths.includes('monitor')) badges.push(`<span class="badge warn">⚠ 모니터 영향</span>`);
+        if (drifted) badges.push(`<span class="badge warn">수동 변경됨 (-22.0 dB)</span>`);
+
+        return `
+          <div class="confirm-item ${willApply ? '' : 'unchecked'} ${drifted ? 'drifted' : ''}" id="confirm-row-${p.id}">
+            <div style="min-width:0;flex:1">
+              <div style="display:flex;align-items:center;gap:7px;flex-wrap:wrap;margin-bottom:6px">
+                <strong style="font-size:15px">${p.target}</strong>
+                ${badges.join('')}
+              </div>
+              <div class="num" style="font-family:var(--font-mono);font-size:13.5px;color:var(--text-secondary)">
+                ${drifted ? '<span style="color:var(--sig-warn)">현재 -22.0 dB</span>' : p.before} → <strong style="color:var(--link)">${p.after}</strong>
+              </div>
+            </div>
+            <div class="toggle-pill ${willApply ? '' : 'is-skip'}" id="confirm-pill-${p.id}" role="group" aria-label="${p.target} 적용 선택">
+              <span class="toggle-thumb" aria-hidden="true"></span>
+              <button type="button" class="btn-apply" onclick="setConfirmItem('${p.id}', true)">적용</button>
+              <button type="button" class="btn-skip" onclick="setConfirmItem('${p.id}', false)">건너뛰기</button>
+            </div>
+          </div>
+        `;
+      }).join('');
+
+      updateConfirmSummary();
+    }
+
+    function executeApply() {
+      const toApply = state.proposals.filter(p => p.type === 'x32' && state.confirmSelection[p.id]);
+      if (!toApply.length) return;
+
+      state.lastSnapshot = {
+        time: new Date().toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit', second: '2-digit' }),
+        ids: toApply.map(p => p.id),
+        channels: JSON.parse(JSON.stringify(state.channels)),
+        fxSlots: JSON.parse(JSON.stringify(state.fxSlots))
+      };
+
+      closeConfirmModal();
+      toast('X32에 전송 후 실제 값을 재조회하는 중…');
+
+      setTimeout(() => {
+        const ids = state.lastSnapshot.ids;
+        state.proposals.forEach(p => {
+          if (ids.includes(p.id)) p.applied = true;
+          else if (p.type === 'x32' && p.checked && !state.confirmSelection[p.id]) p.checked = false;
+        });
+
+        // Reflect actual applied values into Row 1 (Channel Detail + Global FX)!
+        const ch7 = state.channels.find(c => c.ch === 'CH 07');
+        if (ids.includes('p1') && ch7) {
+          ch7.comp.thr = '-21.0 dB';
+          ch7.comp.rel = '80 ms';
+          ch7.comp.grBase = 3.8;
+          ch7.comp.warn = false;
+          ch7.comp.changed = true;
+          ch7.peak = false;
+        }
+        const ch2 = state.channels.find(c => c.ch === 'CH 02');
+        if (ids.includes('p2') && ch2) {
+          ch2.eq[2].gain = -4.5;
+          ch2.eq[2].q = 2.0;
+          ch2.eq[2].changed = true;
+        }
+        if (ids.includes('p3')) {
+          state.fxSlots[0].onlineRet = '-2.5 dB';
+          state.fxSlots[0].onlineChanged = true;
+        }
+        const ch22 = state.channels.find(c => c.ch === 'CH 22');
+        if (ids.includes('p4') && ch22) {
+          ch22.eq[3].freq = '2.20 kHz';
+          ch22.eq[3].gain = -2.5;
+          ch22.eq[3].changed = true;
+        }
+
+        const undoBtn = document.getElementById('undoBtn');
+        undoBtn.disabled = false;
+        undoBtn.textContent = `↺ 직전 값 되돌리기 (${toApply.length}건 · ${state.lastSnapshot.time})`;
+
+        renderChannels();
+        renderChannelDetail();
+        renderGlobalFx();
+        renderProposals();
+        toast(`✓ ${toApply.length}건 X32 적용 및 재조회 완료 — 1번째 줄 설정이 갱신되었습니다.`);
+      }, 520);
+    }
+
+    function undoLastApply() {
+      if (!state.lastSnapshot) return;
+      const cnt = state.lastSnapshot.ids.length;
+      state.channels = state.lastSnapshot.channels;
+      state.fxSlots = state.lastSnapshot.fxSlots;
+      state.proposals.forEach(p => { if (state.lastSnapshot.ids.includes(p.id)) p.applied = false; });
+      state.lastSnapshot = null;
+
+      const undoBtn = document.getElementById('undoBtn');
+      undoBtn.disabled = true;
+      undoBtn.textContent = '↺ 직전 값 되돌리기';
+
+      renderChannels();
+      renderChannelDetail();
+      renderGlobalFx();
+      renderProposals();
+      toast(`↺ ${cnt}건을 적용 직전 X32 값으로 복원했습니다.`);
+    }
+
+    // ---------- Chat Modal ----------
+    function escapeHtml(s) {
+      return String(s).replace(/[&<>"']/g, ch => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[ch]));
+    }
+
+    function autoResizeChatInput(el) {
+      if (!el) return;
+      el.style.height = 'auto';
+      el.style.height = Math.min(140, Math.max(32, el.scrollHeight)) + 'px';
+      const sendBtn = document.getElementById('chatSendBtn');
+      if (sendBtn) sendBtn.disabled = el.value.trim().length === 0;
+    }
+
+    function handleChatKeydown(e) {
+      if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
+        e.preventDefault();
+        handleChatSubmit(e);
+      }
+    }
+
+    function sendQuickPrompt(text) {
+      const input = document.getElementById('chatInput');
+      input.value = text;
+      autoResizeChatInput(input);
+      handleChatSubmit({ preventDefault() {} });
+    }
+
+    function handleChatSubmit(e) {
+      e.preventDefault();
+      const input = document.getElementById('chatInput');
+      const text = input.value.trim();
+      if (!text) return;
+      input.value = '';
+      autoResizeChatInput(input);
+
+      const chat = getActiveChat();
+      const now = new Date().toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' });
+      if (chat.messages.length === 0) {
+        chat.title = text.length > 24 ? text.slice(0, 24) + '…' : text;
+      }
+      chat.updatedAt = now;
+      chat.messages.push({ role: 'user', text, time: now });
+      renderChat();
+
+      const targetChatId = chat.id;
+      setTimeout(() => {
+        const target = state.chats.find(c => c.id === targetChatId);
+        if (!target) return;
+        let reply = '요청하신 증상을 정확히 확인하려면 현재 연주 구간을 2분간 수집해 X32 설정과 객석·방송 입력을 함께 비교하는 것을 권장합니다.';
+        let actionLabel = '2분 구간 수집하고 아래 결과 보기';
+        if (text.includes('잔향') || text.includes('온라인')) {
+          reply = '현장 울림은 유지하면서 온라인 방송만 풍성하게 만들 수 있습니다. FX 1 방송 리턴 레벨만 따로 조정할 수 있는지 확인했으며, 1분 수집 후 아래 조정안을 갱신할까요?';
+          actionLabel = '1분 구간 수집하고 아래 결과 보기';
+        } else if (text.includes('무전기') || text.includes('깨')) {
+          reply = '큰 소리에서 입력 피크인지 컴프레서 과압축인지 구분하겠습니다. 찬양 후렴이 포함된 1분 구간을 수집해 입력·출력·객석 신호를 동시에 비교합니다.';
+          actionLabel = '1분 구간 수집하고 아래 결과 보기';
+        }
+        target.updatedAt = now;
+        target.messages.push({ role: 'ai', text: reply, time: now, actionLabel });
+        if (state.activeChatId === targetChatId) renderChat();
+        else renderChatSessions();
+      }, 300);
+    }
+
+    // ---------- Live Meter Simulation ----------
+    function tickMeters() {
+      if (!state.metersRunning) return;
+      if (state.signals.x32) {
+        state.channels.forEach((c, idx) => {
+          const db = Math.max(-54, Math.min(-0.8, c.base + (Math.random() - 0.45) * 9));
+          const pct = Math.max(4, Math.min(100, ((db + 54) / 54) * 100));
+          const fill = document.getElementById(`mfill-${idx}`);
+          const lbl = document.getElementById(`mdb-${idx}`);
+          if (fill && lbl) {
+            fill.style.width = pct.toFixed(0) + '%';
+            fill.style.background = db > -3 ? 'var(--sig-bad)' : db > -10 ? 'var(--sig-warn)' : 'var(--sig-good)';
+            lbl.textContent = db.toFixed(1) + ' dB';
+          }
+        });
+        const mDb = -14 + (Math.random() - 0.5) * 4;
+        document.getElementById('busMainVal').textContent = mDb.toFixed(1) + ' dB';
+        document.getElementById('busMainBar').style.width = Math.min(100, ((mDb + 54) / 54) * 100) + '%';
+
+        const sel = state.selectedBus === 'main'
+          ? { comp: state.mainBus.comp }
+          : state.selectedBus === 'usb'
+            ? { comp: state.usbBus.busComp }
+            : state.channels.find(c => c.ch === state.selectedChannel);
+        const grBar = document.getElementById('detailGrBar');
+        const grVal = document.getElementById('detailGrVal');
+        if (sel && grBar && grVal && sel.comp.on) {
+          const gr = Math.max(0.2, sel.comp.grBase + (Math.random() - 0.5) * 2.0);
+          grBar.style.width = Math.min(100, (gr / 15) * 100) + '%';
+          grVal.textContent = `-${gr.toFixed(1)} dB`;
+        }
+      }
+      if (state.signals.usb || state.signals.x32) {
+        const uDb = -18.4 + (Math.random() - 0.5) * 3.5;
+        document.getElementById('busUsbVal').textContent = uDb.toFixed(1) + ' dB';
+        document.getElementById('busUsbBar').style.width = Math.min(100, ((uDb + 54) / 54) * 100) + '%';
+        if (state.selectedBus === 'usb') {
+          if (state.signals.usb) {
+            const lufs = -15.4 + (Math.random() - 0.5) * 1.2;
+            const el = document.getElementById('usbLufsVal');
+            if (el) el.textContent = lufs.toFixed(1) + ' LUFS';
+          }
+          for (let i = 0; i < 12; i++) {
+            const b = document.getElementById(`usbRta-${i}`);
+            if (b) b.style.height = Math.max(12, Math.min(92, 50 + (Math.random() - 0.5) * 24 - i * 1.4)) + '%';
+          }
+        }
+      }
+      if (state.signals.mic) {
+        const cal = state.umikData.calApplied;
+        if (cal) {
+          const spl = state.umikData.dba + (Math.random() - 0.45) * 3.5;
+          document.getElementById('busMicVal').textContent = spl.toFixed(1) + ' dBA';
+          document.getElementById('busMicBar').style.width = Math.min(100, Math.max(15, (spl - 50) * 2)) + '%';
+          if (state.selectedBus === 'mic') {
+            const dbaEl = document.getElementById('umikDbaVal');
+            const dbcEl = document.getElementById('umikDbcVal');
+            if (dbaEl) dbaEl.textContent = spl.toFixed(1) + ' dBA';
+            if (dbcEl) dbcEl.textContent = (spl + state.umikData.cMinusA).toFixed(1) + ' dBC';
+          }
+        } else {
+          const dbfs = state.umikData.rmsDbfs + (Math.random() - 0.5) * 2.2;
+          document.getElementById('busMicVal').textContent = dbfs.toFixed(1) + ' dBFS';
+          document.getElementById('busMicBar').style.width = Math.min(100, Math.max(10, ((dbfs + 70) / 70) * 100)) + '%';
+          if (state.selectedBus === 'mic') {
+            const dbaEl = document.getElementById('umikDbaVal');
+            if (dbaEl) dbaEl.textContent = dbfs.toFixed(1) + ' dBFS';
+          }
+        }
+        if (state.selectedBus === 'mic') {
+          state.umikData.rtaBase.forEach((base, i) => {
+            const b = document.getElementById(`umikRta-${i}`);
+            if (b) b.style.height = Math.max(8, Math.min(96, base + (Math.random() - 0.5) * 8)) + '%';
+          });
+        }
+      }
+    }
+
+    let toastTimer = null;
+    function toast(msg) {
+      const el = document.getElementById('toast');
+      el.textContent = msg;
+      el.classList.add('show');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => el.classList.remove('show'), 2800);
+    }
+
+    // Init
+    renderSignals();
+    renderChannels();
+    renderChannelDetail();
+    renderGlobalFx();
+    renderProposals();
+    renderChat();
+    setInterval(tickMeters, 220);
+  </script>
+</body>
+</html>
