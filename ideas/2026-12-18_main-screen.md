@@ -26,10 +26,10 @@
   - 채널 주 이름은 실제 X32에서 받아온 `입력 이름`(`/ch/NN/config/name`)을 표시하고, 2단계에서 지정한 `역할`을 보조 표시한다.
   - dB 수치는 우측 68px 고정 열·한 줄(`nowrap`)·고정폭 숫자로 배치해 `-4.5 dB`와 `-12.6 dB` 모두 줄바꿈 없이 세로 정렬한다.
 - **중앙 5컬럼 (`선택 대상 상세 설정`)**: 좌측에서 클릭한 대상의 실시간 세부 정보를 전환 표시한다.
-  - **할당 `입력 채널` 클릭 시**: 프리앰프 HA Gain·+48V(`/headamp/000..031`)·HPF(`/ch/NN/preamp`)·페이더·인서트(`/ch/NN/insert`), 4-Band 파라메트릭 EQ(1:1 픽셀 비율 로그 주파수 20Hz~20kHz 벨 커브 + 4밴드 수치, 원 찌그러짐 없음), 컴프레서·실시간 Gain Reduction(GR, `/meters/1,6`), Bus/FX 전송량(Sends, `/ch/NN/mix/01..16`).
+  - **할당 `입력 채널` 클릭 시**: 프리앰프 HA Gain·+48V(`/headamp/000..031`)·HPF(`/ch/NN/preamp`)·페이더·인서트(`/ch/NN/insert`), 4-Band 파라메트릭 EQ(1:1 픽셀 비율 로그 주파수 20Hz~20kHz 벨 커브 + 4밴드 수치, 원 찌그러짐 없음), 컴프레서·실시간 Gain Reduction(GR, `/meters/1,6`), Bus/FX 전송량(Sends, `/ch/NN/mix/01..16`). X-USB 32채널 연결 시 `CARD` 라우팅에 포함된 채널(`USB 1–6` = `CH 01–06`, `USB 9–32` = `CH 09–32`, 총 30트랙)은 프리앰프 직후 원음 파형·개별 RTA·클리핑까지 함께 수집할 수 있다(현재 `UOUT 7–8`이 방송 버스로 쓰여 `CH 07–08` 개별 트랙은 제외).
   - **`X32 현장` (Main LR) 클릭 시**: 마스터 페이더·음소거·Mono/Center 상태, Main LR 6-Band EQ, Main 버스 컴프레서/GR(`/meters/2,6`), 인서트(실기 확인: `FX 8 Dual GEQ` PRE) 및 출력 라우팅(`Out 15–16` Main L/R).
   - **`USB 방송` 클릭 시**:
-    - X-USB 연결 시: 방송 PC `sounddevice` 실시간 L/R 음량·정밀 LUFS(YouTube `-14 LUFS` 기준 비교)·좌우 밸런스·클리핑 횟수·실시간 RTA + X32 방송 버스(`Bus 11–12 · PC-L/PC-R`, 실기 확정) 6-Band EQ/컴프레서.
+    - **X-USB 연결 시(실기 확정: `X-USB 입력 7–8`, 48 kHz 32-IN/32-OUT)**: `CARD UOUT 7–8 → Out 11–12 → Bus 11–12 (PC-L/PC-R)`로 들어오는 방송용 스테레오 PCM을 `sounddevice`로 실시간 수신해 L/R RMS·Peak dBFS, ITU-R BS.1770-4 정밀 LUFS(YouTube `-14.0 LUFS` 기준 비교), 정밀 L/R 밸런스, 클리핑 횟수, 실시간 1/3 옥타브 RTA를 계산하고 X32 `Bus 11–12` 6-Band EQ·컴프/GR과 함께 표시한다.
     - **X-USB 미연결 시(OSC 대체 모드)**: X32 OSC로 `Bus 11–12 (PC-L/PC-R)` 실시간 좌우 dB 레벨·밸런스 차이·6-Band EQ·컴프/GR과 내장 RTA(`/meters/15`, 단일 소스 종속)를 표시하고, 정밀 LUFS·클리핑·PC 파형 항목은 `X-USB 연결 필요`로 구분 안내(최종 음질 판단은 실제 YouTube 송출 결과 기준).
   - **`UMIK-1 객석` 클릭 시**: 실시간 dBFS RMS/Peak 및 보정 파일(`.txt`) 적용 시 절대 dBA·dBC·Peak·저역 비중(C−A), 1/3 옥타브 실시간 RTA(48 kHz PCM FFT, 돌출 공진 대역 강조), miniDSP 보정 파일 수동 등록 상태(`USB Serial Number`가 `"1"`로 고정되어 자동 조회 불가)·macOS 입력 볼륨 기준 안내 및 1단계 `배치` 상의 설치 위치(단일 지점 참고 안내 포함).
 - **우측 4컬럼 (`전체 세팅 & FX 1–8`)**:
@@ -62,8 +62,9 @@
 - [x] AI 음향 채팅 팝오버(우측 상단 버튼 아래 고정·블러 제거·바깥 클릭 닫기·확대 크기·자동 확장 멀티라인 + 내부 원형 화살표 버튼·시간만 표시·`+ 새 채팅` 및 `☰` 이전 채팅 목록 이어쓰기) 프로토타입 검증
 - [x] 실기 X32(`192.168.0.75`, FW `4.06`, `X32-02-F4-44`) 읽기 전용 OSC 조회 검증 완료: `/ch/NN/config`, `/headamp/000..031`(Gain·+48V), `/ch/NN/{preamp,eq,dyn,gate,insert,mix}`, `/main/st/*`, 방송 버스 **`Bus 11–12 (PC-L/PC-R)`** 확정, 모니터 `Bus 1–2`, FX 1–8 및 `/fxrtn/01..08/mix/11`, `/meters/0,1,2,6,15` (8쿼리 왕복 51.6 ms)
 - [x] 실기 UMIK-1(macOS CoreAudio, 48 kHz 1ch Mono) `sounddevice` PCM 수신 및 제약 확인 완료: `USB Serial Number = "1"` 고정으로 보정 `.txt` 수동 등록 필수, macOS 입력 볼륨에 따른 SPL 기준 변동 확인
+- [x] 실기 X-USB(`BEHRINGER X-USB`, CoreAudio 32-IN/32-OUT 48 kHz) 및 UMIK-1 동시 수신(0 글리치) 검증 완료: `USB 입력 7–8`이 `UOUT 7–8 → Out 11–12 → Bus 11–12 (PC-L/PC-R)` 방송 버스임을 확정하고, 나머지 30채널(`USB 1–6` = `CH 01–06`, `USB 9–32` = `CH 09–32`, 단 `CH 07–08` 제외) 개별 원음 수신 및 순수 Python 스테레오 BS.1770 LUFS + 12밴드 RTA 연산 시간(`16.2 ms / 0.5 s`) 확인
 - [ ] 실기 X32 쓰기·재조회·되돌리기 및 장시간 연속 폴링 부하 검증 (안전 검증)
-- [ ] 연동 프로그램에서 `USB 방송 입력`(X-USB 연결 시 LUFS·RTA·클리핑)과 `UMIK-1`(miniDSP `.txt` 적용 dBA/dBC·1/3 옥타브 RTA, `.venv`에 `numpy` 추가 검토) 실시간 DSP 계산 성능 확인
+- [ ] 실전 예배 음량 구간에서 X-USB 30트랙 멀티채널 동시 분석 시 `numpy` 도입 여부 및 UMIK-1 보정 파일(`.txt`) 적용 정확도 확인
 - [ ] AI 채팅 세션 저장 단위(`예배 프로필` 귀속 여부·보관 개수 상한) 및 외부 AI API 연동 시 오디오/측정 요약 전송 범위 확정
 - [ ] 스펙 전환 시 구현 범위 분할 결정 (예: 1차 X32/오디오 실시간 상세 모니터링 vs 2차 구간 수집·AI 분석·채팅·안전 적용/되돌리기)
 

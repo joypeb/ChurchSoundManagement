@@ -1405,8 +1405,8 @@
             <div class="mini-meter"><div class="mini-meter-fill" id="busMainBar"></div></div>
           </button>
           <button type="button" class="bus-box" id="busUsb" onclick="selectBus('usb')">
-            <div class="bus-name" id="busUsbLabel">방송 (Bus 11–12)</div>
-            <div class="bus-val num" id="busUsbVal">-18.4 dB</div>
+            <div class="bus-name" id="busUsbLabel">USB 방송 (In 7–8)</div>
+            <div class="bus-val num" id="busUsbVal">-71.8 dBFS</div>
             <div class="mini-meter"><div class="mini-meter-fill" id="busUsbBar"></div></div>
           </button>
           <button type="button" class="bus-box" id="busMic" onclick="selectBus('mic')">
@@ -1609,7 +1609,7 @@
       {
         ch: 'CH 07', name: 'MAIN', role: '리드 보컬', base: -10, peak: true, muted: false,
         gain: '+26.5 dB', hpf: '114 Hz ON', phantom: '48V OFF', fader: '+5.1 dB',
-        insert: 'FX 6R De-Esser (POST)', eqOn: true,
+        insert: 'FX 6R De-Esser (POST)', usbTrack: 'X-USB 개별 미할당 (UOUT 7–8 방송 점유)', eqOn: true,
         eq: [
           { lbl: 'Low', freq: '182.4 Hz', gain: -4.25, q: 10.0 },
           { lbl: 'Lo-Mid', freq: '496.6 Hz', gain: -3.0, q: 2.1 },
@@ -1627,7 +1627,7 @@
       {
         ch: 'CH 02', name: 'CYA', role: '서브 보컬', base: -14, peak: false, muted: false,
         gain: '+7.0 dB', hpf: '153 Hz ON', phantom: '48V OFF', fader: '-0.2 dB',
-        insert: 'FX 5L De-Esser (POST)', eqOn: true,
+        insert: 'FX 5L De-Esser (POST)', usbTrack: 'X-USB In 02 원음 (-73.7 dBFS)', eqOn: true,
         eq: [
           { lbl: 'Low', freq: '257.6 Hz', gain: 0.0, q: 1.5 },
           { lbl: 'Lo-Mid', freq: '403.7 Hz', gain: -2.5, q: 2.0 },
@@ -1645,7 +1645,7 @@
       {
         ch: 'CH 03', name: 'KBR', role: '서브 보컬', base: -46, peak: false, muted: true,
         gain: '+23.0 dB', hpf: '149 Hz ON', phantom: '48V OFF', fader: '-0.2 dB',
-        insert: 'FX 5R De-Esser (POST)', eqOn: false,
+        insert: 'FX 5R De-Esser (POST)', usbTrack: 'X-USB In 03 원음 (-102.0 dBFS)', eqOn: false,
         eq: [
           { lbl: 'Low', freq: '209.4 Hz', gain: -7.5, q: 1.4 },
           { lbl: 'Lo-Mid', freq: '479.8 Hz', gain: -4.75, q: 1.5 },
@@ -1663,7 +1663,7 @@
       {
         ch: 'CH 06', name: 'KDG', role: '서브 보컬', base: -16, peak: false, muted: false,
         gain: '+23.5 dB', hpf: '89 Hz ON', phantom: '48V OFF', fader: '+2.5 dB',
-        insert: 'FX 6L De-Esser (POST)', eqOn: false,
+        insert: 'FX 6L De-Esser (POST)', usbTrack: 'X-USB In 06 원음 (-101.3 dBFS)', eqOn: false,
         eq: [
           { lbl: 'Low', freq: '403.7 Hz', gain: -5.0, q: 1.3 },
           { lbl: 'Lo-Mid', freq: '701.5 Hz', gain: -3.0, q: 4.3 },
@@ -1681,7 +1681,7 @@
       {
         ch: 'CH 19', name: 'Drums', role: '드럼', base: -15, peak: false, muted: false,
         gain: '+20.0 dB', hpf: '45 Hz ON', phantom: '48V OFF', fader: '+7.5 dB',
-        insert: '없음', eqOn: true,
+        insert: '없음', usbTrack: 'X-USB In 19 원음 (-111.4 dBFS)', eqOn: true,
         eq: [
           { lbl: 'Low', freq: '133.7 Hz', gain: -7.5, q: 2.8 },
           { lbl: 'Lo-Mid', freq: '240.5 Hz', gain: -7.5, q: 5.5 },
@@ -1699,7 +1699,7 @@
       {
         ch: 'CH 20', name: 'BASS', role: '베이스', base: -48, peak: false, muted: true,
         gain: '+27.0 dB', hpf: '30 Hz ON', phantom: '48V OFF', fader: '-7.0 dB',
-        insert: 'FX 7L Ultimo Comp (POST)', eqOn: true,
+        insert: 'FX 7L Ultimo Comp (POST)', usbTrack: 'X-USB In 20 원음 (-87.5 dBFS)', eqOn: true,
         eq: [
           { lbl: 'Low', freq: '91.4 Hz', gain: +6.5, q: 2.0 },
           { lbl: 'Lo-Mid', freq: '496.6 Hz', gain: 0.0, q: 2.0 },
@@ -1717,7 +1717,7 @@
       {
         ch: 'CH 21', name: 'A.Gut', role: '어쿠스틱 기타', base: -18, peak: false, muted: false,
         gain: '+24.0 dB', hpf: '110 Hz ON', phantom: '48V ON', fader: '0.0 dB',
-        insert: '없음', eqOn: true,
+        insert: '없음', usbTrack: 'X-USB In 21 원음 (-111.6 dBFS)', eqOn: true,
         eq: [
           { lbl: 'Low', freq: '248.9 Hz', gain: +1.5, q: 0.9 },
           { lbl: 'Lo-Mid', freq: '1.21 kHz', gain: -14.5, q: 2.0 },
@@ -1735,7 +1735,7 @@
       {
         ch: 'CH 22', name: 'Piano', role: '피아노', base: -15, peak: false, muted: false,
         gain: '+20.0 dB', hpf: '51 Hz ON', phantom: '48V OFF', fader: '-7.2 dB',
-        insert: '없음', eqOn: true,
+        insert: '없음', usbTrack: 'X-USB In 22 원음 (-95.3 dBFS)', eqOn: true,
         eq: [
           { lbl: 'Low', freq: '124.7 Hz', gain: +0.5, q: 0.8 },
           { lbl: 'Lo-Mid', freq: '432.5 Hz', gain: -6.25, q: 3.9 },
@@ -1753,7 +1753,7 @@
       {
         ch: 'CH 23', name: 'Second', role: '세컨 피아노', base: -20, peak: false, muted: false,
         gain: '+41.5 dB', hpf: '59 Hz ON', phantom: '48V OFF', fader: '+3.5 dB',
-        insert: '없음', eqOn: true,
+        insert: '없음', usbTrack: 'X-USB In 23 원음 (-87.2 dBFS)', eqOn: true,
         eq: [
           { lbl: 'Low', freq: '124.7 Hz', gain: 0.0, q: 2.0 },
           { lbl: 'Lo-Mid', freq: '266.7 Hz', gain: -4.75, q: 0.9 },
@@ -1771,7 +1771,7 @@
       {
         ch: 'CH 24', name: 'E-Guitar', role: '일렉 기타', base: -17, peak: false, muted: false,
         gain: '+31.5 dB', hpf: '70 Hz ON', phantom: '48V OFF', fader: '+5.4 dB',
-        insert: '없음', eqOn: true,
+        insert: '없음', usbTrack: 'X-USB In 24 원음 (-98.4 dBFS)', eqOn: true,
         eq: [
           { lbl: 'Low', freq: '116.4 Hz', gain: -6.5, q: 6.7 },
           { lbl: 'Lo-Mid', freq: '188.8 Hz', gain: -15.0, q: 8.6 },
@@ -1818,8 +1818,8 @@
     ];
 
     const state = {
-      // 실기 현재 상태 반영: 무선 X32 연결됨, X-USB 미연결(OSC 대체), UMIK-1 수신 중
-      signals: { x32: true, usb: false, mic: true },
+      // 실기 현재 상태 반영 (2026-12-20): 무선 X32 + X-USB 32ch + UMIK-1 동시 수신 (0 글리치)
+      signals: { x32: true, usb: true, mic: true },
       metersRunning: true,
       selectedDuration: 'auto',
       capturing: false,
@@ -1845,9 +1845,14 @@
         ]
       },
       usbBus: {
-        device: 'X-USB (PC 입력 1–2)', sampleRate: '48 kHz · Stereo',
+        device: 'BEHRINGER X-USB (입력 7–8 · 32-IN/32-OUT)', sampleRate: '48 kHz · Stereo · 0 글리치',
         busName: 'Bus 11–12 (PC-L / PC-R)', fader: '-9.1 dB',
-        lufs: '-15.4 LUFS', targetLufs: '-14.0 LUFS (YouTube)', clips: 0, balance: 'L/R +0.1 dB',
+        routeDesc: 'CARD UOUT 7–8 → Out 11–12 → Bus 11–12 (PC-L/R)',
+        leftDbfs: -71.8, rightDbfs: -71.8,
+        lufsVal: -68.3, lufs: '-68.3 LUFS', targetLufs: '-14.0 LUFS (YouTube)', clips: 0, balance: 'L/R 0.0 dB',
+        multitrackNote: 'X-USB 32ch 동시 수신: 방송(In 7–8) + 개별 원음 30트랙(CH 01–06, 09–32) · CH 07–08은 UOUT 7–8 점유로 제외',
+        // 2026-12-20 X-USB In 7-8 실측 12밴드 RTA 정규화
+        rtaBase: [28, 8, 32, 46, 47, 45, 51, 68, 54, 36, 29, 25],
         busEq: [
           { lbl: 'B1 LShv', freq: '91.4 Hz', gain: +2.5, q: 2.0 },
           { lbl: 'B2', freq: '158.9 Hz', gain: 0.0, q: 2.0 },
@@ -1927,8 +1932,8 @@
             },
             {
               role: 'ai',
-              text: 'X32-02-F4-44(FW 4.06) 실기 값을 읽었습니다. CH 07 MAIN 컴프 릴리즈(11 ms), CH 02 CYA 991 Hz 과컷(-8.75 dB), CH 22 Piano 1.06 kHz 하이셸프(-6.25 dB)와 Bus 11–12(PC-L/R) FX 1 리턴 조정안을 아래에 정리했습니다. 현재 X-USB는 미연결 상태이므로 정밀 LUFS는 제외했습니다.',
-              time: '오후 1:52',
+              text: 'X32-02-F4-44(FW 4.06), BEHRINGER X-USB(32ch 48 kHz, 방송 In 7–8 + 개별 30트랙), UMIK-1 3개 경로를 모두 실기 확인했습니다. CH 07 MAIN 컴프 릴리즈(11 ms), CH 02 CYA 991 Hz 과컷(-8.75 dB), CH 22 Piano 하이셸프(-6.25 dB), Bus 11–12 FX 1 리턴 조정안을 아래에 정리했습니다.',
+              time: '오후 2:10',
               actionLabel: '1분 구간 다시 수집하고 아래 결과 보기'
             }
           ]
@@ -1978,7 +1983,7 @@
       document.getElementById('busMic').classList.toggle('selected', state.selectedBus === 'mic');
 
       const usbLbl = document.getElementById('busUsbLabel');
-      if (usbLbl) usbLbl.textContent = usb ? 'USB 방송' : x32 ? '방송 (OSC)' : 'USB 방송';
+      if (usbLbl) usbLbl.textContent = usb ? 'USB 방송 (In 7–8)' : x32 ? '방송 (OSC)' : 'USB 방송';
       if (!x32) document.getElementById('busMainVal').textContent = '확인 불가';
       if (!usb && !x32) document.getElementById('busUsbVal').textContent = '신호 없음';
       if (!mic) document.getElementById('busMicVal').textContent = '신호 없음';
@@ -2222,27 +2227,28 @@
         el.innerHTML = `
           <div class="tile-head">
             <div>
-              <div class="eyebrow">${hasUsb ? '방송 PC USB 오디오 측정 + X32 Bus 11–12' : 'X-USB 미연결 · X32 OSC 대체 조회 (Bus 11–12)'}</div>
-              <h2 class="tile-title">방송 경로 <span style="font-size:14px;font-weight:400;color:var(--text-muted)">· ${u.busName}</span></h2>
+              <div class="eyebrow">${hasUsb ? u.routeDesc : 'X-USB 미연결 · X32 OSC 대체 조회 (Bus 11–12)'}</div>
+              <h2 class="tile-title">${hasUsb ? 'USB 방송 (In 7–8)' : '방송 경로'} <span style="font-size:14px;font-weight:400;color:var(--text-muted)">· ${u.busName}</span></h2>
             </div>
-            <button class="util-btn" onclick="openChatModal('Bus 11-12(PC-L/R) 방송 잔향과 톤 개선안을 제안해줘', '방송 경로 (Bus 11–12)')">✦ 방송 AI 문의</button>
+            <button class="util-btn" onclick="openChatModal('Bus 11-12(PC-L/R) 방송 잔향과 톤 개선안을 제안해줘', 'USB 방송 (In 7–8 · Bus 11–12)')">✦ 방송 AI 문의</button>
           </div>
           <div class="detail-grid">
             <div class="sub-card">
               <div class="sub-card-head">
-                <span class="sub-card-title">${hasUsb ? '방송 PC 실시간 음량 · 밸런스 (sounddevice)' : 'Bus 11–12 (PC-L/R) 실시간 상태 · X-USB 미연결'}</span>
+                <span class="sub-card-title">${hasUsb ? 'BEHRINGER X-USB 입력 7–8 실측 (BS.1770 LUFS · sounddevice)' : 'Bus 11–12 (PC-L/R) 실시간 상태 · X-USB 미연결'}</span>
                 <span class="badge ${hasUsb ? 'good' : 'warn'}">${hasUsb ? u.sampleRate : 'OSC 대체 · 정밀 LUFS 불가'}</span>
               </div>
               <div class="kv-row num">
-                <div class="kv-cell"><div class="kv-k">Bus 페이더</div><div class="kv-v">${u.fader}</div></div>
-                <div class="kv-cell"><div class="kv-k">YouTube LUFS</div><div class="kv-v" id="usbLufsVal" style="${hasUsb ? '' : 'font-size:12px;color:var(--sig-warn)'}">${hasUsb ? u.lufs : 'X-USB 필요'}</div></div>
+                <div class="kv-cell"><div class="kv-k">${hasUsb ? '현재 음량 (BS.1770)' : 'Bus 페이더'}</div><div class="kv-v" id="usbLufsVal">${hasUsb ? u.lufs : u.fader}</div></div>
+                <div class="kv-cell"><div class="kv-k">YouTube 기준</div><div class="kv-v" style="font-size:12px;color:${hasUsb ? 'var(--text-secondary)' : 'var(--sig-warn)'}">${hasUsb ? '-14.0 LUFS' : 'X-USB 필요'}</div></div>
                 <div class="kv-cell"><div class="kv-k">L/R 밸런스</div><div class="kv-v">${u.balance}</div></div>
                 <div class="kv-cell"><div class="kv-k">PC 클리핑</div><div class="kv-v" style="color:${hasUsb ? 'var(--sig-good)' : 'var(--sig-warn)'};${hasUsb ? '' : 'font-size:12px'}">${hasUsb ? u.clips + ' 회' : 'X-USB 필요'}</div></div>
               </div>
+              ${hasUsb ? `<div style="margin-top:8px;font-size:11.5px;color:var(--text-muted)">${u.multitrackNote}</div>` : ''}
             </div>
             <div class="sub-card">
               <div class="sub-card-head">
-                <span class="sub-card-title">X32 방송 버스 (Bus 11–12 · PC-L/R) 6-Band EQ</span>
+                <span class="sub-card-title">X32 방송 버스 (Bus 11–12 · PC-L/R · Fader ${u.fader}) 6-Band EQ</span>
                 <span class="badge ${state.signals.x32 ? 'good' : 'warn'}">${state.signals.x32 ? 'EQ ON · 실기 값' : 'X32 미연결'}</span>
               </div>
               <div class="eq-svg-wrap" id="eqSvgWrap"></div>
@@ -2257,17 +2263,17 @@
             </div>
             <div class="sub-card">
               <div class="sub-card-head">
-                <span class="sub-card-title">Bus 11–12 컴프레서 · ${hasUsb ? 'USB 방송 RTA' : 'X32 내장 RTA (/meters/15)'}</span>
-                <span class="badge ${hasUsb ? 'neutral' : 'warn'}">${hasUsb ? 'OBS 입력 직전' : '단일 소스 종속'}</span>
+                <span class="sub-card-title">Bus 11–12 컴프레서 · ${hasUsb ? 'X-USB In 7–8 실시간 RTA (16.2 ms/0.5 s)' : 'X32 내장 RTA (/meters/15)'}</span>
+                <span class="badge ${hasUsb ? 'good' : 'warn'}">${hasUsb ? 'OBS 입력 직전 · 실측' : '단일 소스 종속'}</span>
               </div>
               <div class="gr-row" style="margin-top:0;margin-bottom:10px">
                 <span style="color:var(--text-muted)">실시간 GR (${u.busComp.thr} · ${u.busComp.ratio})</span>
                 <div class="gr-track"><div class="gr-fill" id="detailGrBar" style="width:20%"></div></div>
                 <span class="num" id="detailGrVal" style="font-family:var(--font-mono);font-weight:600;min-width:56px;text-align:right">-${u.busComp.grBase.toFixed(1)} dB</span>
               </div>
-              ${renderRtaBlock('usbRta', [48, 56, 62, 60, 58, 62, 60, 55, 52, 49, 44, 34], -1)}
+              ${renderRtaBlock('usbRta', u.rtaBase, -1)}
               <div style="margin-top:8px;font-size:11.5px;color:var(--text-muted)">
-                Bus 11–12 Comp: Thr ${u.busComp.thr} · Ratio ${u.busComp.ratio} · Gain ${u.busComp.gain} · Att ${u.busComp.att} / Rel ${u.busComp.rel} · ${hasUsb ? '최종 판단은 실제 YouTube 송출 확인' : '상단 X-USB 칩 클릭 시 USB 연결 모드 미리보기'}
+                Bus 11–12 Comp: Thr ${u.busComp.thr} · Ratio ${u.busComp.ratio} · Gain ${u.busComp.gain} · Att ${u.busComp.att} / Rel ${u.busComp.rel} · ${hasUsb ? '실측 무음 기준 -71.8 dBFS / -68.3 LUFS · 최종 판단은 YouTube 송출 확인' : '상단 X-USB 칩 클릭 시 USB 연결 모드 복귀'}
               </div>
             </div>
           </div>`;
@@ -2371,7 +2377,10 @@
           <div class="sub-card">
             <div class="sub-card-head">
               <span class="sub-card-title">프리앰프 (/headamp) · 입력 게인</span>
-              <span class="badge ${c.insert && c.insert !== '없음' ? 'blue' : 'neutral'}">${c.insert && c.insert !== '없음' ? 'Insert: ' + c.insert : 'HA Gain 변경 시 전 경로 영향'}</span>
+              <div style="display:flex;gap:5px;flex-wrap:wrap;justify-content:flex-end">
+                ${state.signals.usb && c.usbTrack ? `<span class="badge ${c.usbTrack.includes('미할당') ? 'warn' : 'good'}">${c.usbTrack}</span>` : ''}
+                <span class="badge ${c.insert && c.insert !== '없음' ? 'blue' : 'neutral'}">${c.insert && c.insert !== '없음' ? 'Insert: ' + c.insert : 'HA Gain 전 경로 영향'}</span>
+              </div>
             </div>
             <div class="kv-row num">
               <div class="kv-cell"><div class="kv-k">HA Gain</div><div class="kv-v">${c.gain}</div></div>
@@ -2484,10 +2493,10 @@
               </div>
               <div class="mix-item">
                 <div>
-                  <div class="mix-title">Bus 11–12 · PC-L / PC-R (방송 버스)</div>
-                  <div class="mix-sub">Fader -9.1 dB · 6-Band EQ·Comp ON · CARD UOUT1–8</div>
+                  <div class="mix-title">Bus 11–12 · PC-L / PC-R (X-USB In 7–8)</div>
+                  <div class="mix-sub">Fader -9.1 dB · 6-Band EQ·Comp ON · UOUT 7–8 → Out 11–12</div>
                 </div>
-                <span class="badge ${state.signals.usb ? 'good' : 'warn'}">${state.signals.usb ? '온라인' : 'OSC만'}</span>
+                <span class="badge ${state.signals.usb ? 'good' : 'warn'}">${state.signals.usb ? 'X-USB 수신' : 'OSC만'}</span>
               </div>
               <div class="mix-item">
                 <div>
@@ -3144,19 +3153,25 @@
         }
       }
       if (state.signals.usb || state.signals.x32) {
-        const uDb = -18.4 + (Math.random() - 0.5) * 3.5;
-        document.getElementById('busUsbVal').textContent = uDb.toFixed(1) + ' dB';
-        document.getElementById('busUsbBar').style.width = Math.min(100, ((uDb + 54) / 54) * 100) + '%';
+        if (state.signals.usb) {
+          const uDb = state.usbBus.leftDbfs + (Math.random() - 0.5) * 1.6;
+          document.getElementById('busUsbVal').textContent = uDb.toFixed(1) + ' dBFS';
+          document.getElementById('busUsbBar').style.width = Math.min(100, Math.max(8, ((uDb + 90) / 90) * 100)) + '%';
+        } else {
+          const uDb = -18.4 + (Math.random() - 0.5) * 3.5;
+          document.getElementById('busUsbVal').textContent = uDb.toFixed(1) + ' dB';
+          document.getElementById('busUsbBar').style.width = Math.min(100, ((uDb + 54) / 54) * 100) + '%';
+        }
         if (state.selectedBus === 'usb') {
           if (state.signals.usb) {
-            const lufs = -15.4 + (Math.random() - 0.5) * 1.2;
+            const lufs = state.usbBus.lufsVal + (Math.random() - 0.5) * 0.8;
             const el = document.getElementById('usbLufsVal');
             if (el) el.textContent = lufs.toFixed(1) + ' LUFS';
           }
-          for (let i = 0; i < 12; i++) {
+          state.usbBus.rtaBase.forEach((base, i) => {
             const b = document.getElementById(`usbRta-${i}`);
-            if (b) b.style.height = Math.max(12, Math.min(92, 50 + (Math.random() - 0.5) * 24 - i * 1.4)) + '%';
-          }
+            if (b) b.style.height = Math.max(8, Math.min(92, base + (Math.random() - 0.5) * 8)) + '%';
+          });
         }
       }
       if (state.signals.mic) {
