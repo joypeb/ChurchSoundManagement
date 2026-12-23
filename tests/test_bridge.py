@@ -69,6 +69,23 @@ class BridgeTest(unittest.TestCase):
                                  ConnectionRefusedError()]
         self.assertEqual(bridge.identify(sock, '192.168.0.75'), '응답 없음')
 
+    def test_osc_read_only(self):
+        """SPEC-007-AC62 식별과 미터 구독 갱신에서 읽기 패킷만 전송한다."""
+        from unittest.mock import Mock, call
+        sock = Mock()
+        sock.recv.return_value = bridge.osc('/xinfo', ',ssss', '127.0.0.1', 'desk', 'X32', '4.06')
+        self.assertEqual(bridge.identify(sock, '127.0.0.1'), '연결됨')
+        sock.fileno.return_value = 1
+        sock.recv.side_effect = [socket.timeout(),OSError()]
+        with patch('live.socket.socket',return_value=sock), patch('live.threading.Thread'), patch('live.monotonic',side_effect=[0,1,9]):
+            desk = bridge.live.Desk('127.0.0.1',bridge.osc,bridge.identify)
+            desk.run('127.0.0.1',bridge.osc,Mock(return_value='연결됨'))
+        packets = [args[0][0] for args in sock.send.call_args_list]
+        self.assertIn(bridge.osc('/renew',',s','/lm1'),packets)
+        self.assertIn(bridge.osc('/batchsubscribe',',ssiii','/lm1','/meters/1')+bytes(12),packets)
+        for packet in packets:
+            self.assertIn(packet.split(b'\0')[0],(b'/xinfo',b'/renew',b'/batchsubscribe',b'/xremote',b'/node',b'/-stat/rtasource'))
+
     def test_udp(self):
         """SPEC-002-AC3 SPEC-002-AC4 SPEC-002-AC5 SPEC-002-AC35"""
         with socket.socket(type=socket.SOCK_DGRAM) as peer:
@@ -85,7 +102,7 @@ class BridgeTest(unittest.TestCase):
                 with socket.socket(type=socket.SOCK_DGRAM) as client:
                     self.assertEqual(bridge.identify(client, '127.0.0.1', .02), '응답 없음')
         packet = bridge.osc('/meters/1', ',b') + bridge.struct.pack('>I',388) + bridge.struct.pack('<I96f',96,*([.5]*96))
-        self.assertEqual(bridge.levels(packet), [-6.0]*32)
+        self.assertEqual(bridge.live.unpack_meter(packet,bridge.osc)[1][:32], (.5,)*32)
 
     def test_audio(self):
         """SPEC-004-AC38 SPEC-002-AC6 SPEC-002-AC7 SPEC-002-AC8 SPEC-002-AC29 SPEC-002-AC39"""

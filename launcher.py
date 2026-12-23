@@ -96,7 +96,7 @@ def prepare():
     from bridge import STATIC_FILES
     if not (ROOT/'dist').exists() and (ROOT/'package.json').exists() and (ROOT/'src').is_dir():
         subprocess.run([shutil.which('npm') or 'npm', 'run', 'build'], check=True)
-    for name in [p for p, _ in STATIC_FILES.values()] + ['pair.html', 'audio_probe.py', 'requirements.txt']:
+    for name in [p for p, _ in STATIC_FILES.values()] + ['pair.html', 'audio_probe.py', 'dsp.py', 'live.py', 'routing.py', 'calibration.py', 'requirements.txt']:
         if not (ROOT/name).is_file() or not (ROOT/name).stat().st_size:
             raise FileNotFoundError(MISSING)
     python = ROOT/'.venv'/('Scripts/python.exe' if WINDOWS else 'bin/python')

@@ -1,3 +1,5 @@
+import calibration
+import live
 import ipaddress
 import json
 import math
@@ -60,6 +62,7 @@ STATIC_FILES = {
     '/inputs.html': ('index.html', 'text/html; charset=utf-8'),
     '/app.css': ('app.css', 'text/css; charset=utf-8'),
     '/dist/qr.js': ('dist/qr.js', 'text/javascript; charset=utf-8'),
+    '/dist/monitor.js': ('dist/monitor.js', 'text/javascript; charset=utf-8'),
     '/dist/app.js': ('dist/app.js', 'text/javascript; charset=utf-8'),
     '/dist/editor.js': ('dist/editor.js', 'text/javascript; charset=utf-8'),
     '/dist/inputs.js': ('dist/inputs.js', 'text/javascript; charset=utf-8'),
@@ -454,35 +457,6 @@ def identify(sock, ip, timeout=3):
     return '응답 없음'
 
 
-def levels(packet):
-    prefix = osc('/meters/1', ',b') + struct.pack('>I', 388) + struct.pack('<I', 96)
-    if len(packet) == len(prefix) + 384 and packet.startswith(prefix):
-        return [round(20 * math.log10(x), 1) if x > 0 and math.isfinite(x)
-                else '−∞' if x == 0 else None
-                for x in struct.unpack_from('<32f', packet, len(prefix))]
-
-
-def meters(sock, send):
-    sock.settimeout(.25)
-    deadline = monotonic() + 3
-    refresh = display = 0
-    while True:
-        now = monotonic()
-        if now >= refresh:
-            sock.send(osc('/meters', ',s', '/meters/1'))
-            refresh = now + 8
-        try:
-            packet = sock.recv(2048)
-        except socket.timeout:
-            if monotonic() >= deadline:
-                return
-            continue
-        deadline = monotonic() + 3
-        if now >= display and (values := levels(packet)):
-            send(values)
-            display = now + .1
-
-
 def audio(kind, target):
     # 매번 새 프로세스에서 PortAudio 장치 목록을 갱신하고 열기 지연도 제한한다.
     try:
@@ -504,6 +478,11 @@ class ThreadingHTTPServer(http.server.ThreadingHTTPServer):
         self.pair = None
         self.last_pin = None
         self.streams = {}
+        self.views = {}
+        self.collectors = {}
+        self.applied = {}
+        self.calibration_names = None
+        self.probing = set()
         self.stopping = False
         super().__init__(*args)
 
@@ -517,16 +496,49 @@ class ThreadingHTTPServer(http.server.ThreadingHTTPServer):
         role, until = self.sessions.get(sid, (None, 0))
         return role if monotonic() < until else None
 
+    def cleanup_views(self):
+        now = monotonic()
+        for key, (stamp, _, _) in list(self.views.items()):
+            if self.stopping or now - stamp >= 2 or (key[0] and not self.role(key[0])):
+                del self.views[key]
+        for key, worker in list(self.collectors.items()):
+            selections = {n for _, keys, n in self.views.values() if key in keys}
+            if isinstance(worker, live.Desk):
+                worker.monitor = bool(selections)
+                worker.selected = selections
+                if not self.stopping and any(w is worker for _,w,_ in self.streams.values()):
+                    continue
+            if not selections:
+                worker.close()
+                del self.collectors[key]
+                self.applied.pop(key, None)
+            elif isinstance(worker, live.Audio) and now - worker.last >= 3 and worker.process.poll() is None:
+                worker.latest = {'status': '3초간 데이터 없음'}
+                worker.close()
+                self.applied.pop(key, None)
+
+            if isinstance(worker, live.Audio):
+                for view in list(worker.choices):
+                    if view not in self.views or key not in self.views[view][1]:
+                        worker.choose(view, None)
+
+    def server_close(self):
+        with self.lock:
+            self.stopping = True
+            self.cleanup_views()
+        super().server_close()
+
     def service_actions(self):
         with self.lock:
+            self.cleanup_views()
             for sid in list(self.sessions):
                 if not self.role(sid):
                     del self.sessions[sid]
-            for conn, (sid, udp) in list(self.streams.items()):
+            for conn, (sid, _, stopped) in list(self.streams.items()):
                 if self.stopping or (sid and not self.role(sid)):
                     with suppress(OSError):
                         conn.shutdown(socket.SHUT_RDWR)
-                    udp.close()
+                    stopped.set()
                     del self.streams[conn]
 
     def exchange(self, data, local):
@@ -706,6 +718,15 @@ class Handler(BaseHTTPRequestHandler):
         if path.startswith('/api/'):
             if not self._authorized():
                 return self.send_error(401)
+            if path == '/api/calibration':
+                if self.role != 'local':
+                    return self.send_error(403)
+                try:
+                    with calibration.LOCK:
+                        entries = calibration.load()
+                    return self._send_json(200, {k: v['name'] for k, v in entries.items()})
+                except OSError:
+                    return self._send_json(500, {'error': '보정 저장본을 읽을 수 없습니다.'})
             if path == '/api/store':
                 try:
                     with STORE_LOCK:
@@ -853,22 +874,145 @@ class Handler(BaseHTTPRequestHandler):
         except (StoreCorruptError, OSError) as err:
             return self._send_json(500, {'error': str(err)})
 
+    def monitor(self, data):
+        view = data.get('view')
+        if not isinstance(view, str) or not re.fullmatch('[a-zA-Z0-9-]{1,64}', view):
+            raise ValueError
+        key = (self.sid if self.role else None, view)
+        server = self.server
+        if set(data) == {'view', 'stop'} and data['stop'] is True:
+            server.views.pop(key, None)
+            server.cleanup_views()
+            return {}
+        if set(data) != {'view', 'ip', 'usb', 'mic', 'channel', 'retry'}:
+            raise ValueError
+        ip, number, retry = data['ip'], data['channel'], data['retry']
+        if type(number) is not int or not 0 <= number <= 32 or type(retry) is not bool:
+            raise ValueError
+        if not isinstance(ip, str):
+            raise ValueError
+        targets = {}
+        if _valid_ip(ip):
+            targets['x32'] = ('x32', ip)
+        for kind in ('usb', 'mic'):
+            target = data[kind]
+            if not isinstance(target, dict) or set(target) != ({'device', 'left', 'right'} if kind == 'usb' else {'device'}):
+                raise ValueError
+            device = target['device']
+            if not isinstance(device, str) or len(device) > 512:
+                raise ValueError
+            if device.strip():
+                targets[kind] = ('audio', device)
+        result = {kind: {'status': '미설정'} for kind in ('x32', 'usb', 'mic')}
+        if ip and 'x32' not in targets:
+            result['x32'] = {'status': '입력 오류'}
+        if key not in server.views and len(server.views) >= 32:
+            raise ValueError
+        server.views[key] = monotonic(), set(targets.values()), number
+        server.cleanup_views()
+        for kind, address in targets.items():
+            worker = server.collectors.get(address)
+            if kind == 'x32':
+                if not worker or retry and worker.snapshot(number, data['usb'])['status'] in ('응답 없음','미터 응답 없음'):
+                    if worker:
+                        worker.close()
+                    worker = server.collectors[address] = live.Desk(ip, osc, identify)
+                    worker.selected = {number}
+                result[kind] = worker.snapshot(number, data["usb"])
+                continue
+            target = data[kind]
+            if kind == 'usb' and (any(type(target[k]) is not int or target[k] < 1 for k in ('left', 'right'))
+                                  or target['left'] == target['right']):
+                result[kind] = {'status': '입력 오류'}
+                continue
+            if address in server.probing:
+                result[kind] = {'status': '연결 확인 중'}
+                continue
+            if worker and (worker.kind != kind or worker.target != target):
+                result[kind] = {'status': '장치 점유'}
+                continue
+            if not worker or retry and worker.process.poll() is not None:
+                server.applied.pop(address, None)
+                try:
+                    worker = server.collectors[address] = live.Audio(kind, target)
+                except OSError:
+                    result[kind] = {'status': '장치 열기 실패'}
+                    continue
+            result[kind] = dict(worker.latest)
+            if kind == 'usb':
+                result[kind].pop('isolated', None)
+                isolated = result['x32'].get('isolated') if 'X-USB' in target['device'].upper() else None
+                item = worker.choose(key, isolated)
+                if item:
+                    result[kind]['input'] = item
+            if monotonic() - worker.last > 2 and result[kind]['status'] == '수신 중':
+                result[kind] = {'status': '분석 지연'}
+            if kind == 'mic':
+                if server.calibration_names is None:
+                    try:
+                        with calibration.LOCK:
+                            server.calibration_names = set(calibration.load())
+                    except OSError:
+                        result[kind]['calibration'] = '저장 오류'
+                if address in server.applied and 'bands' in result[kind]:
+                    calibration.correct(result[kind], server.applied[address])
+                if server.calibration_names is not None:
+                    result[kind].setdefault('calibration', '확인 필요' if address[1] in server.calibration_names else '미등록')
+        return result
+
     def do_POST(self):
         if self.path in ('/api/exchange','/api/pair','/api/revoke','/api/shutdown'):
             return self._session_request(self.path[5:])
         if not self._authorized():
             return self.send_error(401)
         kind = self.path.removeprefix('/api/')
-        if kind not in ('devices', 'usb', 'mic', 'x32'):
+        if kind == 'calibration' and self.role != 'local':
+            return self.send_error(403)
+        if kind not in ('devices', 'usb', 'mic', 'x32', 'monitor', 'calibration'):
             return self.send_error(403)
         try:
-            target = self._read_json(4096)
+            target = self._read_json(524288 if kind == 'calibration' else 4096)
+            with self.server.lock:
+                expired = self.role and not self.server.role(self.sid)
+                stopping = self.server.stopping
+            if expired or stopping:
+                return self.send_error(401 if expired else 503)
+            if kind in ('monitor', 'calibration'):
+                self.connection.settimeout(.2)
+                with self.server.lock:
+                    if self.server.stopping:
+                        return self.send_error(503)
+                    if self.role and not self.server.role(self.sid):
+                        return self.send_error(401)
+                    if kind == 'monitor':
+                        result = self.monitor(target)
+                    else:
+                        address = ('audio', target.get('device'))
+                        worker = self.server.collectors.get(address)
+                        apply = target.get('action') == 'apply'
+                        if apply and (not worker or worker.kind != 'mic' or worker.latest['status'] != '수신 중'):
+                            raise ValueError('UMIK-1 수신을 먼저 확인하세요.')
+                        try:
+                            entry = calibration.update(target)
+                            self.server.calibration_names = None
+                        except OSError:
+                            return self._send_json(500, {'error': '보정 저장본 손상 또는 쓰기 실패'})
+                        if apply:
+                            self.server.applied[address] = entry
+                        else:
+                            self.server.applied.pop(address, None)
+                        result = {'name': entry and entry['name']}
+                    expired = self.role and not self.server.role(self.sid)
+                if expired:
+                    return self.send_error(401)
+                return self._send_json(200, result)
             if kind == 'x32':
                 ip = str(ipaddress.IPv4Address(target['ip']))
                 if ip != target['ip'] or len(target) != 1:
                     raise ValueError
-        except (ValueError, KeyError, TypeError):
-            return self.send_error(400)
+        except (ValueError, KeyError, TypeError, RecursionError) as exc:
+            return self._send_json(400, {'error': str(exc) if kind == 'calibration' and isinstance(exc, ValueError) else '입력 오류'})
+        self.connection.settimeout(.2)
         self.send_response(200)
         self.send_header('Connection', 'close')
         self.send_header('Content-Type', 'application/x-ndjson')
@@ -879,28 +1023,43 @@ class Handler(BaseHTTPRequestHandler):
             with self.server.lock:
                 if self.server.stopping or (self.role and not self.server.role(self.sid)):
                     raise ConnectionAbortedError
-                self.wfile.write(json.dumps(value).encode() + b'\n')
+            self.wfile.write(json.dumps(value).encode() + b'\n')
 
         try:
             if kind != 'x32':
-                send(audio(kind, target))
-                return
-            with socket.socket(type=socket.SOCK_DGRAM) as sock:
+                with self.server.lock:
+                    device = target.get('device')
+                    address = ('audio', device) if isinstance(device, str) and kind != 'devices' else None
+                    worker = self.server.collectors.get(address)
+                    if worker and worker.process.poll() is not None:
+                        worker = None
+                    busy = address in self.server.probing
+                    if address and not worker and not busy:
+                        self.server.probing.add(address)
+                if busy:
+                    return send('장치 점유')
                 try:
-                    self.connection.settimeout(.2)
-                    with self.server.lock:
-                        self.server.streams[self.connection] = (self.sid if self.role else None, sock)
-                    status = identify(sock, ip)
-                except OSError:
-                    status = '응답 없음'
-                send(status)
-                if status == '연결됨':
-                    meters(sock, send)
+                    result = worker.check(kind, target) if worker else audio(kind, target)
+                finally:
+                    if address and not worker:
+                        with self.server.lock:
+                            self.server.probing.discard(address)
+                send(result)
+                return
+            with self.server.lock:
+                address = ('x32', ip)
+                worker = self.server.collectors.get(address)
+                if not worker or worker.status == '응답 없음':
+                    worker = self.server.collectors[address] = live.Desk(ip, osc, identify, monitor=False)
+                stopped = threading.Event()
+                self.server.streams[self.connection] = (self.sid if self.role else None, worker, stopped)
+            worker.stream(send, stopped)
         except OSError:
             return
         finally:
             with self.server.lock:
                 self.server.streams.pop(self.connection, None)
+                self.server.cleanup_views()
 
 
 def main(args, port=8000):

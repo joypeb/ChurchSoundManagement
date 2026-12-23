@@ -150,9 +150,9 @@ async function createApp(t, initialStore, opts = {}) {
 
 test('SPEC-006-AC8 SPEC-006-AC9 SPEC-003-AC1 SPEC-003-AC2 SPEC-003-AC3 SPEC-003-AC4 SPEC-003-AC5 SPEC-003-AC6 SPEC-003-AC9 SPEC-003-AC45 단일 화면 4단계 흐름과 미저장 편집 보존', async (t) => {
   const { page, calls } = await createApp(t)
-  // SPEC-004-AC12 SPEC-004-AC13 SPEC-004-AC62 SPEC-004-AC63 SPEC-003-AC20: 인증 전 자동 조회 없음
+  // SPEC-007-AC64 SPEC-004-AC12 SPEC-004-AC13 SPEC-004-AC62 SPEC-004-AC63 SPEC-003-AC20: 인증 전 자동 조회 없음
   assert.equal(calls.length, 0)
-  assert.match(await page.innerText('#auth'), /인증 필요/)
+  assert.match(await page.innerText('#auth'), /인증 필요.*예배음향 시작을 다시 실행/)
 
   // SPEC-003-AC1: 4단계 순서 및 상단 고정
   const labels = await page.locator('#step-nav .step-btn .step-head').allInnerTexts()
@@ -196,6 +196,8 @@ test('SPEC-006-AC8 SPEC-006-AC9 SPEC-003-AC1 SPEC-003-AC2 SPEC-003-AC3 SPEC-003-
   assert.ok(!(await page.isDisabled('#prev-step')))
   assert.ok(await page.isDisabled('#next-step'))
   assert.match(await page.locator('#step-main [data-summary="room"]').innerText(), /본당/)
+
+  assert.equal(calls.length, 0)
 
   // SPEC-003-AC2: 메인화면에서 이전 버튼 -> 원하는 소리
   await page.click('#prev-step')
@@ -807,7 +809,7 @@ test('SPEC-004-AC33 SPEC-004-AC76 발급 중 연속 클릭과 대화상자 재�
   assert.ok(await renew.isEnabled())
 })
 
-test('SPEC-006-AC1 SPEC-006-AC2 SPEC-006-AC3 테마와 전역 메뉴', async t => {
+test('SPEC-007-AC4 SPEC-007-AC5 SPEC-006-AC1 SPEC-006-AC2 SPEC-006-AC3 테마와 전역 메뉴', async t => {
   const {page} = await createApp(t)
   const theme = () => page.evaluate(()=>document.body.classList.contains('light')?'light':'dark')
   assert.equal(await theme(),'dark')
@@ -835,7 +837,7 @@ test('SPEC-006-AC1 SPEC-006-AC2 SPEC-006-AC3 테마와 전역 메뉴', async t =
   assert.equal(await theme(),'dark')
 })
 
-test('SPEC-006-AC4 SPEC-006-AC5 SPEC-006-AC6 SPEC-006-AC7 SPEC-006-AC57 화면 경계와 조작 영역', async (t) => {
+test('SPEC-007-AC3 SPEC-006-AC4 SPEC-006-AC5 SPEC-006-AC6 SPEC-006-AC7 SPEC-006-AC57 화면 경계와 조작 영역', async (t) => {
   const { page } = await createApp(t)
   await page.reload()
   await page.waitForSelector('#cc-btn[data-auth-state=ok]')
@@ -872,9 +874,13 @@ test('SPEC-006-AC4 SPEC-006-AC5 SPEC-006-AC6 SPEC-006-AC7 SPEC-006-AC57 화면 �
       assert.equal(boxes[0].x === boxes[1].x, width <= 1080, step + width)
       if (width > 1080) {
         assert.ok(boxes.every((b) => Math.abs(b.height - boxes[0].height) < 1))
-        const ratio = step === 'room' ? 3 : 1
+        // SPEC-007-AC1 SPEC-007-AC2 SPEC-007-AC111
+        const ratio = step === 'room' ? 3 : step === 'main' ? 3 / 5 : 1
         assert.ok(Math.abs(boxes[0].width + 16 - ratio * (boxes[1].width + 16)) < 1)
-        if (step === 'main') assert.ok(Math.abs(boxes[3].width - 2 * boxes[4].width - 16) < 1)
+        if (step === 'main') {
+          assert.equal(boxes.length, 3)
+          assert.ok(Math.abs(boxes[2].width + 16 - (boxes[1].width + 16) * 4 / 5) < 1)
+        }
       }
       if (step === 'devices') {
         assert.equal(await page.locator('#bank-a .row').count(), 16)
@@ -966,6 +972,7 @@ test('SPEC-006-AC14 SPEC-006-AC15 SPEC-006-AC16 SPEC-006-AC17 SPEC-006-AC18 SPEC
     assert.equal(getStore().profiles[getStore().state.lastProfileId].name, name)
     assert.doesNotMatch(await page.innerText('#footer-status'), /미저장/)
     await page.click('#next-step')
+    // SPEC-007-AC11 SPEC-007-AC94
     await page.click('#main-check')
     await page.locator('#cc-summary').filter({ hasText: '3/3' }).waitFor()
   }
@@ -1076,4 +1083,151 @@ test('SPEC-006-AC58 SPEC-006-AC59 메뉴 저장과 이름 변경은 같은 저�
   assert.doesNotMatch(await page.innerText('#footer-status'), /미저장/)
   assert.equal(rooms[rid].room.width, 20)
   assert.equal(profiles[pid].settings.x32.ip, '192.168.0.3')
+})
+
+test('SPEC-007-AC6 SPEC-007-AC7 SPEC-007-AC8 SPEC-007-AC9 SPEC-007-AC10 SPEC-007-AC12 SPEC-007-AC13 SPEC-007-AC14 SPEC-007-AC15 SPEC-007-AC16 SPEC-007-AC17 SPEC-007-AC18 SPEC-007-AC19 SPEC-007-AC84 SPEC-007-AC88 SPEC-007-AC110 SPEC-007-AC111 실시간 선택과 세션 만료', async t => {
+  const {page,hooks} = await createApp(t)
+  hooks.session = 'remote'
+  let expired = false
+  const names = ['', '', '긴 채널 이름 '.repeat(12)]
+  await page.route('**/api/monitor', route => route.fulfill(expired ? {status:401} : {json:{
+    x32:{status:'연결됨', names, channels:[null,null,-12], detail:{eq:'ON','eq/1':'PEQ 1k +3 2'}},
+    usb:{status:'장치 없음'},mic:{status:'권한 거부'}
+  }}))
+  await page.reload()
+  await page.waitForSelector('#cc-btn[data-auth-state=ok]')
+  const go = step => page.click('#step-nav [data-step='+step+']')
+  await go('main')
+  await page.locator('#signal-status').filter({hasText:/연결됨.*장치 없음.*권한 거부/}).waitFor()
+  assert.equal(await page.locator('#live-signals button').count(),3)
+  assert.match(await page.innerText('#live-channels'),/역할/)
+  assert.match(await page.innerText('#main-sound'),/현장.*온라인/)
+  assert.ok(await page.isHidden('#main-pair'))
+  assert.equal(await page.locator('#step-main .legend > *').count(),6)
+  await page.click('#signal--2')
+  assert.ok(await page.isHidden('#calibration'))
+  await page.click('#step-main [data-step=devices]')
+  for (const n of ['22','03','04']) await page.getByLabel('CH '+n+' 역할',{exact:true}).selectOption(n==='04'?'기타 입력':'리드 보컬')
+  await page.getByLabel('CH 04 직접 입력 역할명').fill('   ')
+  await page.getByLabel('CH 03 입력 이름').fill('미저장')
+  await go('main')
+  await page.locator('#signal-3').filter({hasText:/긴 채널 이름/}).waitFor()
+  assert.deepEqual(await page.locator('#live-channels button').evaluateAll(nodes=>nodes.map(n=>n.id)),['signal-3','signal-22'])
+  assert.equal((await page.innerText('#signal-22')).match(/CH 22/g).length,1)
+  for (const width of [375,1081]) {
+    await page.setViewportSize({width,height:900})
+    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
+    if (width === 1081) {
+      const box = await page.locator('#signal-3').evaluate(el => {
+        const rect = s => el.querySelector(s).getBoundingClientRect()
+        return { name: rect('strong'), value: rect('output'), meter: rect('meter') }
+      })
+      assert.ok(box.meter.top >= box.name.bottom - 1 && box.meter.top >= box.value.bottom - 1)
+    }
+  }
+  await page.locator('#signal-3').press('Enter')
+  assert.match(await page.innerText('#detail-title'),/긴 채널 이름/)
+  await go('devices')
+  await page.getByLabel('CH 03 역할',{exact:true}).selectOption('미할당')
+  await go('main')
+  assert.equal(await page.innerText('#detail-title'),'X32 현장')
+  expired = true
+  await page.locator('#signal-status').filter({hasText:/인증 필요/}).waitFor()
+  await go('devices')
+  assert.equal(await page.getByLabel('CH 03 입력 이름').inputValue(),'미저장')
+})
+
+test('SPEC-007-AC20 SPEC-007-AC21 SPEC-007-AC22 SPEC-007-AC23 SPEC-007-AC24 SPEC-007-AC27 SPEC-007-AC32 SPEC-007-AC33 SPEC-007-AC37 SPEC-007-AC38 SPEC-007-AC39 SPEC-007-AC40 SPEC-007-AC41 SPEC-007-AC46 SPEC-007-AC53 SPEC-007-AC55 SPEC-007-AC72 SPEC-007-AC85 SPEC-007-AC87 SPEC-007-AC112 방송·객석 상세와 대체 모드', async t => {
+  const initial = {rooms:{a:{id:'a',room:sampleRoom()}},profiles:{},state:{lastRoomId:'a',lastProfileId:null}}
+  const {page} = await createApp(t,initial)
+  const detail = {eq:'ON', mix:'ON -5',dyn:'ON -20',insert:'PRE FX8',headamp:'+10 ON',preamp:'ON 80'}
+  for (let i=1;i<=6;i++) detail['eq/'+i] = i === 1 ? 'PEQ 1.00k +3 2' : i === 2 ? 'PEQ 4k47 -2 1.5' : 'PEQ 1k +3 2'
+  const buses = [11,12].map(number=>({number,detail,level:-12,gr:[-4]}))
+  const reading = {rms:-18,peak:-5,clips:0}
+  const snapshot = {
+    x32:{status:'연결됨',detail,buses,gr:[-3],sends:['Bus 1 PRE'],rtaSource:'Bus 1 · 방송 버스와 불일치'},
+    usb:{status:'수신 중',width:2,lufs:-16,rate:48000,readings:[reading,{...reading,rms:-21}],wave:[[[0,1]]]},
+    mic:{status:'수신 중',readings:[reading],rate:48000,spl:[79,85,95]}
+  }
+  let pausePoll = false
+  let releasePoll
+  await page.route('**/api/monitor', async route => {
+    if (pausePoll) await new Promise(resolve => { releasePoll = resolve })
+    await route.fulfill({json:snapshot})
+  })
+  await page.route('**/api/calibration', route=>route.fulfill({json:{}}))
+  await page.reload()
+  await page.waitForSelector('#cc-btn[data-auth-state=ok]')
+  await page.click('#next-step')
+  await page.getByLabel('CH 01 역할',{exact:true}).selectOption('피아노')
+  await page.click('#step-nav [data-step=main]')
+  const wait = re=>page.locator('#live-detail').filter({hasText:re}).waitFor()
+  const measureCanvas = () => page.locator('#live-detail canvas').evaluate(c=>{
+    const ctx=c.getContext('2d'), r=c.getBoundingClientRect()
+    const xs=[]
+    for(let i=0;i<c.width;i++) if(ctx.getImageData(i,4,1,1).data[3]>127) xs.push(i)
+    return {xs,scale:(r.width/c.width)/(r.height/c.height)}
+  })
+  for (const [width,id,bands] of [[1081,0,6],[375,1,4]]) {
+    await page.setViewportSize({width,height:900})
+    await page.click('#signal-'+id)
+    await wait(/1000 Hz/)
+    await wait(/4470 Hz/)
+    assert.equal((await page.innerText('#live-detail')).match(/PEQ/g).length,bands)
+    const {xs,scale} = await measureCanvas()
+    assert.ok(Math.abs(scale-1)*10<=1)
+    assert.equal(xs.length,4)
+    const gaps=xs.slice(1).map((x,i)=>x-xs[i])
+    assert.ok(Math.max(...gaps)-Math.min(...gaps)<=1)
+  }
+  pausePoll = true
+  await page.setViewportSize({width:1280,height:900})
+  const resized = await measureCanvas()
+  assert.ok(Math.abs(resized.scale-1)*10<=1)
+  pausePoll = false
+  releasePoll?.()
+  await wait(/HA Gain.*\+10 ON.*HPF.*ON 80.*Bus 1 PRE.*개별 원음 제외/s)
+  await page.click('#signal--1')
+  await wait(/\+3.0 dB.*−14 LUFS 대비 -2.0 LU.*Bus 11.*GR.*-4.0.*YouTube/s)
+  snapshot.usb.readings[1].rms='−∞'
+  await wait(/오른쪽 무음/)
+  snapshot.usb={status:'장치 없음'}
+  await wait(/X-USB 연결 필요.*OSC 대체 모드.*방송 버스와 불일치/s)
+  assert.doesNotMatch(await page.innerText('#live-detail'),/-16.0 LUFS/)
+  snapshot.x32={status:'응답 없음'}
+  await page.click('#signal--2')
+  await wait(/단일 지점.*저역 비중 6.0 dB.*USB 시리얼/s)
+  assert.ok(await page.isVisible('#calibration'))
+  snapshot.mic={status:'장치 없음'}
+  await wait(/상대 측정/)
+  assert.equal(await page.locator('#step-main meter').count(),0)
+  assert.doesNotMatch(await page.innerText('#live-detail'),/dBA/)
+})
+
+test('SPEC-007-AC54 SPEC-007-AC70 SPEC-007-AC73 위치 미지정·복수 위치 및 이탈 후 지연 응답', async t => {
+  for (const count of [0,2]) {
+    const room = sampleRoom()
+    room.items.pop()
+    for(let i=0;i<count;i++) room.items.push({type:'mic',x:6+i*3,y:9,w:.8,h:.8,angle:0})
+    const {page} = await createApp(t,{rooms:{a:{id:'a',room}},profiles:{},state:{lastRoomId:'a',lastProfileId:null}})
+    let release
+    const pending = new Promise(resolve=>release=resolve)
+    await page.route('**/api/monitor', async route=>{
+      const req = route.request().postDataJSON()
+      if(req.stop) return route.fulfill({json:{}})
+      await pending
+      await route.fulfill({json:{x32:{status:'연결됨'},mic:{status:'미설정'},usb:{status:'미설정'}}})
+    })
+    await page.reload()
+    await page.waitForSelector('#cc-btn[data-auth-state=ok]')
+    await page.click('#step-nav [data-step=main]')
+    await page.click('#signal--2')
+    assert.match(await page.innerText('#live-detail'),count===0?/위치 미지정/:/복수 위치/)
+    if (!count) await page.locator('#signal-status').filter({hasText:/연동 프로그램 연결 실패/}).waitFor()
+    await page.click('#prev-step')
+    release()
+    await page.click('#next-step')
+    await page.locator('#signal-status').filter({hasText:/연결됨/}).waitFor()
+    assert.equal(await page.innerText('#detail-title'),'X32 현장')
+  }
 })

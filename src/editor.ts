@@ -39,6 +39,7 @@ export type EditorContext = {
 }
 
 export type EditorApi = {
+  micPositions: () => { x: number; y: number }[]
   applyStore: (store: StoreData, autoRestore: boolean) => void
   isDirty: () => boolean
   getCurrentRoomId: () => string | null
@@ -688,6 +689,7 @@ export function initEditor(ctx: EditorContext): EditorApi {
     },
     isDirty: dirty,
     getCurrentRoomId: () => (currentRoomId && roomsMap[currentRoomId] ? currentRoomId : null),
+    micPositions: () => room.items.filter(i => i.type === 'mic').map(({x, y}) => ({x, y})),
     getRoomName: () => room.name,
     async rename(name) {
       const id = currentRoomId
