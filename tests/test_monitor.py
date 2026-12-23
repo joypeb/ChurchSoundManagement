@@ -46,7 +46,7 @@ class MonitorTest(unittest.TestCase):
                 self.assertEqual(calibration.PATH.read_text(),'broken')
 
     def test_pcm(self):
-        """SPEC-007-AC30 SPEC-007-AC31 SPEC-007-AC34 SPEC-007-AC35 SPEC-007-AC36 SPEC-007-AC43 SPEC-007-AC44 SPEC-007-AC96"""
+        """SPEC-007-AC30 SPEC-007-AC31 SPEC-007-AC34 SPEC-007-AC35 SPEC-007-AC36 SPEC-007-AC43 SPEC-007-AC44 SPEC-007-AC45 SPEC-007-AC96"""
         for rate in (44100,48000):
             tone = [.1*math.sin(2*math.pi*1000*i/rate) for i in range(rate//2)]
             stereo = dsp.Analyzer(rate, True)
@@ -72,14 +72,19 @@ class MonitorTest(unittest.TestCase):
             self.assertEqual(analyzer.clips[0],2)
 
     def test_desk(self):
-        """SPEC-007-AC71 SPEC-007-AC74 SPEC-007-AC78 SPEC-007-AC29"""
+        """SPEC-007-AC20 SPEC-007-AC71 SPEC-007-AC74 SPEC-007-AC78 SPEC-007-AC29"""
         desk = live.Desk.__new__(live.Desk)
         desk.lock = threading.Lock()
         desk.started = 0
         desk.rta = (0, [])
         desk.rta_source = (3, 48)
         desk.status = '연결됨'
-        desk.nodes = {'ch/01/eq/1':(3,'PEQ 1k +3 1.0')}
+        desk.nodes = {
+            'ch/01/eq/1':(3,'PEQ 1k +3 1.0'),
+            'ch/01/config':(3,'"Vocal" 1 YE 1'),
+            'config/routing/IN':(3,'AN9-16 AN1-8 AN17-24 AN25-32'),
+            'headamp/008':(3,'+18.0 ON'),
+        }
         desk.values = {('/lm1',0):(0,-2),('/lm1',1):(3,-4),('/lm1',64):(3,-3),('/lm1',65):(3,-9),('/lm2',22):(3,-6)}
         with patch('live.monotonic',return_value=3):
             a,b = (desk.snapshot(i,dict(left=7,right=8)) for i in (1,2))
@@ -89,6 +94,7 @@ class MonitorTest(unittest.TestCase):
         self.assertEqual(a['main'][0],-6)
         self.assertNotIn('eq/1',b['detail'])
         self.assertIn('eq/1',a['detail'])
+        self.assertEqual(a['detail']['headamp'],'+18.0 ON')
         packet = bridge.osc('/lm1',',b')+struct.pack('>I',388)+struct.pack('<I96f',96,*([.5]*96))
         self.assertEqual(live.unpack_meter(packet,bridge.osc)[1][0],.5)
         self.assertFalse(live.unpack_meter(packet[:-1],bridge.osc)[1])
@@ -243,6 +249,10 @@ class MonitorTest(unittest.TestCase):
              patch('live.monotonic',return_value=0) as clock:
             desk = live.Desk('127.0.0.1',bridge.osc,bridge.identify)
             desk.selected = {1,22}
+            desk.nodes.update({
+                'ch/01/config':(0,'"Vocal" 1 YE 1'),
+                'config/routing/IN':(0,'AN9-16 AN1-8 AN17-24 AN25-32'),
+            })
             batches = {}
             def record(packet):
                 if packet.startswith(bridge.osc('/node')):
@@ -264,6 +274,7 @@ class MonitorTest(unittest.TestCase):
             sent = [c.args[0] for c in sock.send.call_args_list]
             for n in ('01','22'):
                 self.assertEqual(sent.count(bridge.osc('/node',',s',f'ch/{n}/eq/1')),2)
+            self.assertEqual(sent.count(bridge.osc('/node',',s','headamp/008')),2)
             a,b = (desk.snapshot(n,dict(left=1,right=2)) for n in (1,22))
             self.assertEqual(a['detail']['eq/1'],'PEQ 1k +1 2')
             self.assertNotIn('eq/1',b['detail'])

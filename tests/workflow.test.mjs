@@ -1085,7 +1085,7 @@ test('SPEC-006-AC58 SPEC-006-AC59 메뉴 저장과 이름 변경은 같은 저�
   assert.equal(profiles[pid].settings.x32.ip, '192.168.0.3')
 })
 
-test('SPEC-007-AC6 SPEC-007-AC7 SPEC-007-AC8 SPEC-007-AC9 SPEC-007-AC10 SPEC-007-AC12 SPEC-007-AC13 SPEC-007-AC14 SPEC-007-AC15 SPEC-007-AC16 SPEC-007-AC17 SPEC-007-AC18 SPEC-007-AC19 SPEC-007-AC84 SPEC-007-AC88 SPEC-007-AC110 실시간 선택과 세션 만료', async t => {
+test('SPEC-007-AC6 SPEC-007-AC7 SPEC-007-AC8 SPEC-007-AC9 SPEC-007-AC10 SPEC-007-AC12 SPEC-007-AC13 SPEC-007-AC14 SPEC-007-AC15 SPEC-007-AC16 SPEC-007-AC17 SPEC-007-AC18 SPEC-007-AC19 SPEC-007-AC84 SPEC-007-AC88 SPEC-007-AC110 SPEC-007-AC111 실시간 선택과 세션 만료', async t => {
   const {page,hooks} = await createApp(t)
   hooks.session = 'remote'
   let expired = false
@@ -1117,6 +1117,13 @@ test('SPEC-007-AC6 SPEC-007-AC7 SPEC-007-AC8 SPEC-007-AC9 SPEC-007-AC10 SPEC-007
   for (const width of [375,1081]) {
     await page.setViewportSize({width,height:900})
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
+    if (width === 1081) {
+      const box = await page.locator('#signal-3').evaluate(el => {
+        const rect = s => el.querySelector(s).getBoundingClientRect()
+        return { name: rect('strong'), value: rect('output'), meter: rect('meter') }
+      })
+      assert.ok(box.meter.top >= box.name.bottom - 1 && box.meter.top >= box.value.bottom - 1)
+    }
   }
   await page.locator('#signal-3').press('Enter')
   assert.match(await page.innerText('#detail-title'),/긴 채널 이름/)
@@ -1134,7 +1141,7 @@ test('SPEC-007-AC20 SPEC-007-AC21 SPEC-007-AC22 SPEC-007-AC23 SPEC-007-AC24 SPEC
   const initial = {rooms:{a:{id:'a',room:sampleRoom()}},profiles:{},state:{lastRoomId:'a',lastProfileId:null}}
   const {page} = await createApp(t,initial)
   const detail = {eq:'ON', mix:'ON -5',dyn:'ON -20',insert:'PRE FX8',headamp:'+10 ON',preamp:'ON 80'}
-  for (let i=1;i<=6;i++) detail['eq/'+i] = 'PEQ 1k +3 2'
+  for (let i=1;i<=6;i++) detail['eq/'+i] = i === 1 ? 'PEQ 1.00k +3 2' : i === 2 ? 'PEQ 4k47 -2 1.5' : 'PEQ 1k +3 2'
   const buses = [11,12].map(number=>({number,detail,level:-12,gr:[-4]}))
   const reading = {rms:-18,peak:-5,clips:0}
   const snapshot = {
@@ -1142,7 +1149,12 @@ test('SPEC-007-AC20 SPEC-007-AC21 SPEC-007-AC22 SPEC-007-AC23 SPEC-007-AC24 SPEC
     usb:{status:'수신 중',width:2,lufs:-16,rate:48000,readings:[reading,{...reading,rms:-21}],wave:[[[0,1]]]},
     mic:{status:'수신 중',readings:[reading],rate:48000,spl:[79,85,95]}
   }
-  await page.route('**/api/monitor', route=>route.fulfill({json:snapshot}))
+  let pausePoll = false
+  let releasePoll
+  await page.route('**/api/monitor', async route => {
+    if (pausePoll) await new Promise(resolve => { releasePoll = resolve })
+    await route.fulfill({json:snapshot})
+  })
   await page.route('**/api/calibration', route=>route.fulfill({json:{}}))
   await page.reload()
   await page.waitForSelector('#cc-btn[data-auth-state=ok]')
@@ -1150,22 +1162,30 @@ test('SPEC-007-AC20 SPEC-007-AC21 SPEC-007-AC22 SPEC-007-AC23 SPEC-007-AC24 SPEC
   await page.getByLabel('CH 01 역할',{exact:true}).selectOption('피아노')
   await page.click('#step-nav [data-step=main]')
   const wait = re=>page.locator('#live-detail').filter({hasText:re}).waitFor()
+  const measureCanvas = () => page.locator('#live-detail canvas').evaluate(c=>{
+    const ctx=c.getContext('2d'), r=c.getBoundingClientRect()
+    const xs=[]
+    for(let i=0;i<c.width;i++) if(ctx.getImageData(i,4,1,1).data[3]>127) xs.push(i)
+    return {xs,scale:(r.width/c.width)/(r.height/c.height)}
+  })
   for (const [width,id,bands] of [[1081,0,6],[375,1,4]]) {
     await page.setViewportSize({width,height:900})
     await page.click('#signal-'+id)
-    await wait(/PEQ/)
+    await wait(/1000 Hz/)
+    await wait(/4470 Hz/)
     assert.equal((await page.innerText('#live-detail')).match(/PEQ/g).length,bands)
-    const {xs,scale} = await page.locator('#live-detail canvas').evaluate(c=>{
-      const ctx=c.getContext('2d'), r=c.getBoundingClientRect()
-      const xs=[]
-      for(let i=0;i<c.width;i++) if(ctx.getImageData(i,4,1,1).data[3]>127) xs.push(i)
-      return {xs,scale:(r.width/c.width)/(r.height/c.height)}
-    })
+    const {xs,scale} = await measureCanvas()
     assert.ok(Math.abs(scale-1)*10<=1)
     assert.equal(xs.length,4)
     const gaps=xs.slice(1).map((x,i)=>x-xs[i])
     assert.ok(Math.max(...gaps)-Math.min(...gaps)<=1)
   }
+  pausePoll = true
+  await page.setViewportSize({width:1280,height:900})
+  const resized = await measureCanvas()
+  assert.ok(Math.abs(resized.scale-1)*10<=1)
+  pausePoll = false
+  releasePoll?.()
   await wait(/HA Gain.*\+10 ON.*HPF.*ON 80.*Bus 1 PRE.*개별 원음 제외/s)
   await page.click('#signal--1')
   await wait(/\+3.0 dB.*−14 LUFS 대비 -2.0 LU.*Bus 11.*GR.*-4.0.*YouTube/s)

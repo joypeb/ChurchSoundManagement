@@ -167,8 +167,9 @@ class Desk:
                             allowed.add(f'{base}/{suffix}')
                         if number:
                             source = routing.source(nodes.get(f'{base}/config',''))
-                            if source and routing.card({'config/routing/CARD':nodes.get('config/routing/IN','')},source) == f'AN{source}':
-                                allowed.add(f'headamp/{source-1:03}')
+                            physical = routing.card({'config/routing/CARD':nodes.get('config/routing/IN','')},source) if source else ''
+                            if physical.startswith('AN') and 1 <= int(physical[2:]) <= 32:
+                                allowed.add(f'headamp/{int(physical[2:])-1:03}')
                             allowed.add(f'{base}/preamp')
                             allowed.update(f'{base}/mix/{i:02}' for i in range(1, 17))
                     self.sock.send(osc('/-stat/rtasource'))
@@ -248,8 +249,10 @@ class Desk:
         isolated = None
         if source:
             physical = routing.card({'config/routing/CARD': nodes.get('config/routing/IN','')},source)
-            if physical == f'AN{source}' and f'headamp/{source-1:03}' in nodes:
-                detail['headamp'] = nodes[f'headamp/{source-1:03}']
+            if physical.startswith('AN') and 1 <= int(physical[2:]) <= 32:
+                headamp = f'headamp/{int(physical[2:])-1:03}'
+                if headamp in nodes:
+                    detail['headamp'] = nodes[headamp]
             candidates = [i for i in range(1,33) if i not in inputs and physical and
                           physical.startswith('AN') and routing.card(nodes,i) == physical]
             if len(candidates)==1 and valid:

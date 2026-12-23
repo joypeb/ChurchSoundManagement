@@ -218,6 +218,10 @@ class LaunchTest(unittest.TestCase):
             self.assertEqual(self.call('calibration',cookie=local)[0],500)
             self.assertEqual(self.call('calibration',register,local)[0],500)
             self.assertEqual(path.read_text(),'broken')
+            self.server.calibration_names = None
+            with patch.object(live.Audio,'__init__',start):
+                self.assertEqual(poll(local)['calibration'],'저장 오류')
+                self.assertEqual(poll(local)['calibration'],'저장 오류')
 
     def test_worker_isolation(self):
         """SPEC-007-AC42 SPEC-007-AC82 SPEC-007-AC90 SPEC-007-AC91"""
@@ -248,6 +252,9 @@ class LaunchTest(unittest.TestCase):
             self.server.service_actions()
             mic.process.kill.assert_called_once()
             usb.process.kill.assert_not_called()
+            with patch('bridge.audio',return_value='수신 중') as probe:
+                self.assertEqual(self.call('mic',dict(device='mic'),local)[2],'수신 중')
+                probe.assert_called_once_with('mic',dict(device='mic'))
             self.assertEqual(self.call('monitor',dict(data,retry=True),local)[2]['mic']['status'],'수신 중')
             self.assertEqual(len(workers),3)
             self.assertIsNot(mic,workers[2])

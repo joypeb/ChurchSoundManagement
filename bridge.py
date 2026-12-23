@@ -953,11 +953,11 @@ class Handler(BaseHTTPRequestHandler):
                         with calibration.LOCK:
                             server.calibration_names = set(calibration.load())
                     except OSError:
-                        server.calibration_names = set()
                         result[kind]['calibration'] = '저장 오류'
                 if address in server.applied and 'bands' in result[kind]:
                     calibration.correct(result[kind], server.applied[address])
-                result[kind].setdefault('calibration', '확인 필요' if address[1] in server.calibration_names else '미등록')
+                if server.calibration_names is not None:
+                    result[kind].setdefault('calibration', '확인 필요' if address[1] in server.calibration_names else '미등록')
         return result
 
     def do_POST(self):
@@ -1031,6 +1031,8 @@ class Handler(BaseHTTPRequestHandler):
                     device = target.get('device')
                     address = ('audio', device) if isinstance(device, str) and kind != 'devices' else None
                     worker = self.server.collectors.get(address)
+                    if worker and worker.process.poll() is not None:
+                        worker = None
                     busy = address in self.server.probing
                     if address and not worker and not busy:
                         self.server.probing.add(address)

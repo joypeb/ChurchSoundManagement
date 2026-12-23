@@ -153,7 +153,7 @@ function desk(data: Snapshot['x32'], channel: number) {
     if (!value) continue
     const [kind, f, gain, q] = value.split(/\s+/)
     if (!q) continue
-    const hz = Number(f.replace(/k/i, '.')) * (/k/i.test(f) ? 1000 : 1)
+    const hz = Number(f.replace(/k/i, f.includes('.') ? '' : '.')) * (/k/i.test(f) ? 1000 : 1)
     if (!Number.isFinite(hz) || !Number.isFinite(+gain) || !Number.isFinite(+q)) continue
     line(i + ' · ' + kind + ' · ' + hz + ' Hz · ' + gain + ' dB · Q ' + q)
     if (hz >= 20 && hz <= 20000 && Number.isFinite(+gain)) points.push([hz, +gain])
@@ -353,6 +353,9 @@ export function initMonitor(inputs: InputsApi, editor: EditorApi, expired: () =>
     latest = undefined
   }
   window.addEventListener('pagehide', stop)
+  window.addEventListener('resize', () => {
+    if (identity && latest) render()
+  })
   el('live-retry').onclick = () => {
     retry = true
   }
