@@ -1,3 +1,4 @@
+import { initMonitor } from './monitor.js'
 import { qrPath } from './qr.js'
 import { initEditor } from './editor.js'
 import { initInputs } from './inputs.js'
@@ -82,6 +83,7 @@ function invalidateAuth() {
   authGen++
   storeAbort?.abort()
   storeAbort = null
+  updateSummaries()
 }
 
 const editor = initEditor({
@@ -191,6 +193,7 @@ document.getElementById('profile-rename')!.onclick = () => openRename('profile')
 
 function updateSummaries() {
   if (!ready) return
+  monitor(currentStep === 'main', role, authGen)
   const roomName = editor.getRoomName()
   const profileName = inputs.getProfileName()
   const conn = inputs.getConnectionSummary()
@@ -254,6 +257,8 @@ window.onbeforeunload = (e) => {
   }
 }
 
+const monitor = initMonitor(inputs, editor, invalidateAuth)
+window.addEventListener('pageshow', updateSummaries)
 ready = true
 setStep(currentStep)
 

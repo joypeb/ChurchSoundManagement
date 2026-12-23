@@ -1,0 +1,270 @@
+import base64
+import json
+import math
+import struct
+import tempfile
+import threading
+import unittest
+from pathlib import Path
+from unittest.mock import Mock, patch
+
+import bridge
+import calibration
+import dsp
+import live
+import routing
+
+
+def encoded(data):
+    return base64.b64encode(data).decode()
+
+
+class MonitorTest(unittest.TestCase):
+    def test_calibration(self):
+        """SPEC-007-AC48 SPEC-007-AC49 SPEC-007-AC50 SPEC-007-AC106 SPEC-007-AC107 SPEC-007-AC108 SPEC-007-AC109"""
+        with tempfile.TemporaryDirectory() as folder, patch('calibration.PATH',Path(folder)/'cal.json'):
+            raw = b'\xef\xbb\xbf"Sens Factor =-1.2dB"\r\n*note\r\n10 2 0\r\n1000 -2\r\n'
+            data = dict(device='mic',name='a.txt',action='register',content=encoded(raw.ljust(262144)))
+            curve = calibration.update(data)['curve']
+            self.assertEqual(calibration.correction(curve,1),2)
+            self.assertAlmostEqual(calibration.correction(curve,100),0)
+            self.assertEqual(calibration.correction(curve,2000),-2)
+            original = calibration.PATH.read_bytes()
+            for bad in (raw.ljust(262145), raw+b'1000 0', raw+b'2000 61', raw+b'2000 nan', raw[30:], raw.replace(b'-1.2',b'-61')):
+                with self.assertRaises(ValueError):
+                    calibration.update(dict(data,content=encoded(bad)))
+            with self.assertRaises(ValueError):
+                calibration.update(dict(data,name='x.pdf'))
+            with patch('calibration.os.replace',side_effect=OSError):
+                with self.assertRaises(OSError):
+                    calibration.update(dict(data,action='remove'))
+            self.assertEqual(calibration.PATH.read_bytes(),original)
+            calibration.PATH.write_text('broken')
+            for operation in (calibration.load,lambda: calibration.update(data)):
+                with self.assertRaises(OSError):
+                    operation()
+                self.assertEqual(calibration.PATH.read_text(),'broken')
+
+    def test_pcm(self):
+        """SPEC-007-AC30 SPEC-007-AC31 SPEC-007-AC34 SPEC-007-AC35 SPEC-007-AC36 SPEC-007-AC43 SPEC-007-AC44 SPEC-007-AC96"""
+        for rate in (44100,48000):
+            tone = [.1*math.sin(2*math.pi*1000*i/rate) for i in range(rate//2)]
+            stereo = dsp.Analyzer(rate, True)
+            result = stereo.measure([tone,tone])
+            self.assertAlmostEqual(result['lufs'],-20,delta=.1)
+            self.assertAlmostEqual(result['readings'][0]['rms'],-23.01,delta=.1)
+            self.assertAlmostEqual(result['readings'][0]['peak'],-20,delta=.1)
+            self.assertEqual(dsp.CENTERS[result['bands'].index(max(result['bands']))],1000)
+            mono = dsp.Analyzer(rate,False).measure([tone])
+            self.assertNotIn('spl',mono)
+            calibration.correct(mono,dict(curve=[[10,0],[20000,0]],offset=117.01))
+            for value in mono['spl'][:2]:
+                self.assertAlmostEqual(value,94,delta=1)
+            self.assertAlmostEqual(mono['spl'][2],97.01,delta=.1)
+            silence = [0.]*(rate//2)
+            result = dsp.Analyzer(rate,True).measure([silence,silence])
+            self.assertIsNone(result['lufs'])
+            self.assertEqual(result['readings'][0]['rms'],'−∞')
+        for bits in (16,24):
+            analyzer = dsp.Analyzer(48000,False)
+            analyzer.measure([[1-2**(1-bits)]*2+[0,-1]])
+            analyzer.measure([[-1,0,0,0]])
+            self.assertEqual(analyzer.clips[0],2)
+
+    def test_desk(self):
+        """SPEC-007-AC71 SPEC-007-AC74 SPEC-007-AC78 SPEC-007-AC29"""
+        desk = live.Desk.__new__(live.Desk)
+        desk.lock = threading.Lock()
+        desk.started = 0
+        desk.rta = (0, [])
+        desk.rta_source = (3, 48)
+        desk.status = '연결됨'
+        desk.nodes = {'ch/01/eq/1':(3,'PEQ 1k +3 1.0')}
+        desk.values = {('/lm1',0):(0,-2),('/lm1',1):(3,-4),('/lm1',64):(3,-3),('/lm1',65):(3,-9),('/lm2',22):(3,-6)}
+        with patch('live.monotonic',return_value=3):
+            a,b = (desk.snapshot(i,dict(left=7,right=8)) for i in (1,2))
+        self.assertEqual(a['channels'][:2],[None,-4])
+        self.assertEqual(a['gr'][1],-3)
+        self.assertEqual(b['gr'][1],-9)
+        self.assertEqual(a['main'][0],-6)
+        self.assertNotIn('eq/1',b['detail'])
+        self.assertIn('eq/1',a['detail'])
+        packet = bridge.osc('/lm1',',b')+struct.pack('>I',388)+struct.pack('<I96f',96,*([.5]*96))
+        self.assertEqual(live.unpack_meter(packet,bridge.osc)[1][0],.5)
+        self.assertFalse(live.unpack_meter(packet[:-1],bridge.osc)[1])
+
+    def test_routes(self):
+        """SPEC-007-AC56 SPEC-007-AC57 SPEC-007-AC58 SPEC-007-AC59 SPEC-007-AC60 SPEC-007-AC61 SPEC-007-AC100 SPEC-007-AC101 SPEC-007-AC102 SPEC-007-AC103 SPEC-007-AC104 SPEC-007-AC105"""
+        nodes = {'config/routing/CARD':'UOUT1-8 AN9-16 AN17-24 AN25-32',
+                 'config/userrout/out':'1 2 3 4 5 6 179 180',
+                 'outputs/main/11':'14 PRE','outputs/main/12':'15 POST',
+                 'outputs/main/15':'1 PRE','outputs/main/16':'2 POST',
+                 'bus/11/config':'"PC-L"','bus/12/config':'"PC-R"',
+                 'bus/01/config':'"Monitor-L"','bus/02/config':'"Monitor-R"','bus/03/config':'"Monitor 1"',
+                 'outputs/main/01':'4 PRE','outputs/main/02':'5 PRE','outputs/main/03':'6 PRE',
+                 'config/buslink':'ON OFF OFF OFF OFF ON OFF OFF',
+                 'fx/1':'RPLT','fx/1/source':'MIX13 MIX13','fx/1/par':'34 1.18 17 4k47 0 0',
+                 'bus/13/mix':'ON 0.0 OFF +0 OFF -oo','fx/2':'DLY','fx/2/source':'INS INS','main/st/insert':'ON PRE FX8L',
+                 'ch/02/insert':'ON POST FX2L','fxrtn/01/mix':'ON -5 ON -100 OFF -oo','fxrtn/02/mix':'ON -5 ON +100 OFF -oo',
+                 'fxrtn/01/mix/11':'ON -5','fxrtn/02/mix/12':'ON -5'}
+        pair = routing.broadcast(nodes)
+        self.assertEqual(pair,[11,12])
+        self.assertTrue(routing.matches(nodes,pair,[7,8]))
+        self.assertFalse(routing.matches(nodes,pair,[1,2]))
+        self.assertIn([11,12],list(routing.groups(nodes)))
+        def render():
+            return '\n'.join(routing.summary(nodes,routing.broadcast(nodes),[-6]*49))
+        text = render()
+        for part in ('Out 15 · PRE','Out 16 · POST','현장·방송 공유','main/st ON PRE FX8L','ch/02 ON POST FX2L',' / BUS2 ','BUS3 ·'):
+            self.assertIn(part,text)
+        self.assertIn('잔향 1.18초 · Bus 13',text)
+        nodes['bus/13/mix'] = 'OFF 0.0 OFF +0 OFF -oo'
+        self.assertNotIn('현장·방송 공유',render())
+        nodes['bus/13/mix'] = 'ON 0.0 OFF +0 OFF -oo'
+        for invalid in ('OFF -5 ON','ON -inf ON','ON −∞ ON','ON -oo ON','ON -5 OFF'):
+            nodes['fxrtn/01/mix'] = invalid
+            self.assertNotIn('현장·방송 공유',render())
+        nodes['fxrtn/01/mix'] = 'ON -5 ON'
+        del nodes['bus/11/config']
+        self.assertNotIn('현장·방송 공유',render())
+        self.assertIn('방송 버스 미감지',render())
+
+    def test_worker(self):
+        """SPEC-007-AC68 SPEC-007-AC69 SPEC-007-AC79 SPEC-007-AC89 SPEC-007-AC92 SPEC-007-AC97"""
+        import audio_probe
+        from unittest.mock import MagicMock
+        sd = MagicMock()
+        sd.query_devices.side_effect = lambda *args: (dict(default_samplerate=48000) if args else
+                                                     [dict(name='X-USB',hostapi=0,max_input_channels=32)])
+        sd.query_hostapis.return_value = dict(name='PC')
+        target = dict(device='PC · X-USB',left=7,right=8)
+        for right in (0,7,33,False):
+            self.assertEqual(audio_probe.collect(sd,'usb',dict(target,right=right)),'입력 오류')
+        self.assertEqual(audio_probe.collect(sd,'usb',dict(target,device='다른 장치')),'장치 없음')
+        sd.RawInputStream.assert_not_called()
+        def stream(**kwargs):
+            self.assertEqual(kwargs['channels'],32)
+            frame = struct.pack('32f',*([0.]*6+[.5,.25]+[0.]*24))
+            for _ in range(5):
+                kwargs['callback'](frame*4800,4800,None,False)
+            return MagicMock()
+        sd.RawInputStream.side_effect = stream
+        with patch('threading.Thread'), patch('builtins.print',side_effect=StopIteration) as output:
+            with self.assertRaises(StopIteration):
+                audio_probe.collect(sd,'usb',target)
+            data = json.loads(output.call_args.args[0])
+        self.assertEqual(len(data['bands']),31)
+        self.assertEqual(len(data['wave'][0]),64)
+        self.assertAlmostEqual(data['readings'][1]['rms'],-12.04,delta=.01)
+        self.assertNotIn('pcm',data)
+
+    def test_new_samples(self):
+        """SPEC-007-AC93 SPEC-007-AC94 SPEC-007-AC95"""
+        worker = live.Audio.__new__(live.Audio)
+        worker.seq = 2
+        worker.latest = {'status':'수신 중'}
+        worker.kind,worker.target = 'mic',dict(device='UMIK')
+        worker.process = Mock()
+        worker.process.poll.return_value = None
+        worker.changed = threading.Condition()
+        with patch.object(worker.changed,'wait_for',return_value=False):
+            self.assertEqual(worker.check('mic',worker.target),'3초간 데이터 없음')
+        with patch.object(worker.changed,'wait_for',side_effect=lambda *_: setattr(worker,'seq',3)):
+            self.assertEqual(worker.check('mic',worker.target),'수신 중')
+        worker.choices,worker.active = {},set()
+        worker.choose('one',22)
+        worker.latest = {'isolated':{'22':{'readings':[{'clips':8}]}}}
+        worker.seq += 1
+        self.assertEqual(worker.choose('one',22)['readings'][0]['clips'],0)
+        worker.latest['isolated']['22']['readings'][0]['clips'] += 2
+        self.assertEqual(worker.choose('one',22)['readings'][0]['clips'],2)
+        worker.choose('one',None)
+        self.assertIsNone(worker.choose('one',22))
+        worker.seq += 1
+        self.assertEqual(worker.choose('one',22)['readings'][0]['clips'],0)
+
+    def test_resonance(self):
+        """SPEC-007-AC47 SPEC-007-AC98"""
+        raw = [-80.]*31
+        raw[0],raw[5],raw[10],raw[-1] = -20.,-60.,-61.,-20.
+        raw[4] = raw[6] = -66.
+        data = dict(rate=48000,bands=raw,readings=[dict(peak=-10)])
+        calibration.correct(data,dict(curve=[[10,0],[20000,0]],offset=110))
+        self.assertEqual([i for i,p in enumerate(data['peaks']) if p],[5])
+
+    def test_card(self):
+        """SPEC-007-AC25 SPEC-007-AC26 SPEC-007-AC28"""
+        nodes = {'config/routing/CARD':'UOUT1-8 AN9-16 AN17-24 AN25-32'}
+        nodes['config/userrout/out'] = '1 2 3 4 5 6 179 180'
+        for i in range(1,33):
+            self.assertEqual(routing.card(nodes,i), {7:'OUT11',8:'OUT12'}.get(i,'AN'+str(i)))
+        self.assertEqual(routing.card({},1),'')
+
+    def test_long_gating(self):
+        """SPEC-007-AC31 SPEC-007-AC81 12시간 분량의 100 ms 전력과 블록별 기준을 대조한다."""
+        loudness = dsp.Loudness(48000)
+        loudness.step = 1
+        loudness.filters = [(list,list)]
+        levels = [0.,.00001,.001,.01,.1,.25]*72000
+        expected = [sum(x*x for x in levels[i:i+4])/4 for i in range(len(levels)-3)]
+        expected = [x for x in expected if x>10**((-70+.691)/10)]
+        gate = sum(expected)/len(expected)/10
+        passed = [x for x in expected if x>gate]
+        reference = 10*math.log10(sum(passed)/len(passed))-.691
+        self.assertAlmostEqual(loudness.add([levels]),reference,delta=.1)
+        self.assertLessEqual(len(loudness.hist),10001)
+
+    def test_gap(self):
+        """SPEC-007-AC42 SPEC-007-AC83 누락 직후의 무음은 앞 구간의 음량이나 클리핑을 물려받지 않는다."""
+        import audio_probe
+        from unittest.mock import MagicMock
+        sd = MagicMock()
+        sd.query_devices.return_value = dict(default_samplerate=48000)
+        frame = struct.pack('2f',1.,-1.)*4800
+        queue = Mock()
+        queue.get.side_effect = [(1,frame)]*5+[(0,frame)]+[(1,bytes(len(frame)))]*5
+        queue.empty.return_value = True
+        with patch('audio_probe.device_list',return_value={'USB':(0,2)}), patch('threading.Thread'), \
+             patch('queue.Queue',return_value=queue), patch('audio_probe.monotonic',return_value=1), \
+             patch('builtins.print') as output:
+            with self.assertRaises(StopIteration):
+                audio_probe.collect(sd,'usb',dict(device='USB',left=1,right=2))
+            before,gap,after = [json.loads(call.args[0]) for call in output.call_args_list]
+        self.assertEqual(before['readings'][0]['clips'],1)
+        self.assertIn('누락',gap['status'])
+        self.assertIsNone(after['lufs'])
+        self.assertEqual(after['readings'][0]['clips'],0)
+
+    def test_node_refresh(self):
+        """SPEC-007-AC74 SPEC-007-AC78 변경 알림이 없어도 1초마다 두 화면의 노드를 재조회한다."""
+        sock = Mock()
+        sock.fileno.return_value = 1
+        with patch('live.socket.socket',return_value=sock), patch('live.threading.Thread'), \
+             patch('live.monotonic',return_value=0) as clock:
+            desk = live.Desk('127.0.0.1',bridge.osc,bridge.identify)
+            desk.selected = {1,22}
+            batches = {}
+            def record(packet):
+                if packet.startswith(bridge.osc('/node')):
+                    batches[clock.return_value] = batches.get(clock.return_value,0)+1
+            sock.send.side_effect = record
+            def receive(size):
+                t = clock.return_value
+                if t >= 2:
+                    sock.fileno.return_value = -1
+                    raise TimeoutError
+                clock.return_value = round(t + .004, 3)
+                if t in (0,1):
+                    return bridge.osc('node',',s',f'/ch/01/eq/1 PEQ 1k +{int(t)} 2')
+                return bridge.osc('/lm1',',b')+struct.pack('>I',388)+struct.pack('<I96f',96,*([.5]*96))
+            sock.recv.side_effect = receive
+            desk.run('127.0.0.1',bridge.osc,Mock(return_value='연결됨'))
+            self.assertLessEqual(max(batches.values()),8)
+            self.assertGreater(len(batches),2)
+            sent = [c.args[0] for c in sock.send.call_args_list]
+            for n in ('01','22'):
+                self.assertEqual(sent.count(bridge.osc('/node',',s',f'ch/{n}/eq/1')),2)
+            a,b = (desk.snapshot(n,dict(left=1,right=2)) for n in (1,22))
+            self.assertEqual(a['detail']['eq/1'],'PEQ 1k +1 2')
+            self.assertNotIn('eq/1',b['detail'])
+            self.assertEqual(a['channels'],[-6.]*32)

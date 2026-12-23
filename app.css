@@ -489,11 +489,51 @@ article b,
 .sound-card {
   grid-column: span 6;
 }
-.summary-grid {
-  grid-auto-rows: minmax(276px, 1fr);
+#status-strip {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 16px;
 }
-.workbench {
-  grid-column: span 8;
+#signal-status {
+  margin-left: auto;
+}
+.summary-card, #status-strip > * {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+@media (min-width: 1081px) {
+  #status-strip { flex-wrap: nowrap }
+  #status-strip button { flex-shrink: 0 }
+  .summary-grid > :first-child { grid-column: span 3 }
+  .summary-grid > :nth-child(2) { grid-column: span 5 }
+}
+#live-signals, #live-channels, #live-detail, #live-routing {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+}
+button.live-meter {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 5px;
+  text-align: left;
+  align-items: center;
+  white-space: normal;
+  padding: 10px;
+  background: var(--field);
+  font-variant-numeric: tabular-nums;
+}
+.live-meter[aria-pressed=true] { border-color: var(--accent) }
+.live-meter small, .live-meter meter { grid-column: 1 / -1; width: 100% }
+.live-meter output { white-space: nowrap; font-size: 12px }
+#live-detail canvas { width: 100%; height: 144px }
+#calibration > * { display: block; margin-top: 10px; width: 100%; min-width: 0 }
+#calibration input { display: block; width: 100%; min-height: 44px }
+#calibration input::file-selector-button { min-height: 44px }
+@media (max-width: 1080px) {
+  #status-strip { flex-wrap: wrap }
+  #signal-status { flex-basis: 100% }
 }
 dialog {
   width: min(440px, 94vw);

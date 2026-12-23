@@ -117,8 +117,143 @@ class LaunchTest(unittest.TestCase):
                 for cookie in (local, remote):
                     self.assertEqual(self.call('devices', {}, cookie)[0], status)
 
+    def test_read_only_collection(self):
+        """SPEC-007-AC62 SPEC-007-AC63 출처와 인증을 입력 검증보다 먼저 확인한다."""
+        local = self.local()
+        with patch('bridge.identify') as identify:
+            for path in ('x32', 'usb', 'mic', 'monitor', 'calibration'):
+                self.assertEqual(self.call(path, [], Origin='null')[0], 403)
+                self.assertEqual(self.call(path, [])[0], 401)
+            for key in ('address', 'args', 'value'):
+                self.assertEqual(self.call('x32', {'ip':'127.0.0.1', key:'/ch/01/mix/on'}, local)[0], 400)
+            self.clock.return_value = 43200
+            for path in ('x32', 'usb', 'mic', 'monitor', 'calibration'):
+                self.assertEqual(self.call(path, [], local, Authorization='Bearer test')[0], 401)
+            identify.assert_not_called()
+
+    def test_expired_during_body(self):
+        """SPEC-007-AC63 SPEC-007-AC67 본문 수신 중 만료된 세션은 장치를 열지 않는다."""
+        local = self.local()
+        def delayed_body(handler, limit):
+            self.clock.return_value = 43200
+            return {'ip':'127.0.0.1'}
+        with patch.object(bridge.Handler, '_read_json', delayed_body), patch('bridge.identify') as identify:
+            self.assertEqual(self.call('x32', {}, local)[0], 401)
+            identify.assert_not_called()
+
+    def test_monitor_sessions(self):
+        """SPEC-007-AC66 SPEC-007-AC67 SPEC-007-AC75 SPEC-007-AC76 SPEC-007-AC99"""
+        local = self.local()
+        code = self.call('pair',{},local)[2]
+        remote = self.call('exchange',{'pin':code['pin']})[1].split(';')[0]
+        for action in ('register','apply','remove'):
+            for cookie in (remote,''):
+                self.assertEqual(self.call('calibration',dict(action=action),cookie,Authorization='Bearer test')[0],403)
+        data = dict(view='tab',ip='127.0.0.1',usb=dict(device='',left=1,right=2),
+                    mic=dict(device=''),channel=1,retry=False)
+        with patch('live.Desk.run'):
+            for bad in (dict(data,channel=True),dict(data,channel=33),dict(data,path='/set')):
+                self.assertEqual(self.call('monitor',bad,local)[0],400)
+            self.assertFalse(self.server.views)
+            for cookie in (remote,local):
+                self.assertEqual(self.call('monitor',data,cookie)[0],200)
+            self.assertEqual(len(self.server.collectors),1)
+            desk = next(iter(self.server.collectors.values()))
+            self.call('revoke',{},local)
+            self.assertEqual(self.call('monitor',data,remote)[0],401)
+            self.assertEqual(len(self.server.views),1)
+            self.assertGreaterEqual(desk.sock.fileno(),0)
+            self.call('monitor',dict(view='tab',stop=True),local)
+            self.assertEqual(desk.sock.fileno(),-1)
+            self.call('monitor',data,local)
+            self.clock.return_value = 2
+            self.server.service_actions()
+            self.assertFalse(self.server.collectors)
+
+    def test_live_calibration(self):
+        """SPEC-007-AC51 SPEC-007-AC52 SPEC-007-AC80 SPEC-007-AC81 SPEC-007-AC86 SPEC-007-AC109"""
+        import tempfile
+        import base64
+        import live
+        from pathlib import Path
+        from unittest.mock import Mock
+        local = self.local()
+        code = self.call('pair',{},local)[2]
+        remote = self.call('exchange',{'pin':code['pin']})[1].split(';')[0]
+        data = dict(view='main',ip='',usb=dict(device='',left=1,right=2),
+                    mic=dict(device='mic'),channel=0,retry=False)
+        content = base64.b64encode(b'Sens Factor = 0\n10 0\n20000 0').decode()
+        register = dict(device='mic',action='register',name='a.txt',content=content)
+        with tempfile.TemporaryDirectory() as tmp, patch('calibration.PATH',Path(tmp)/'cal.json'), patch('bridge.STORE_PATH',Path(tmp)/'store.json'):
+            bridge.save_store(bridge._empty_store())
+            original = bridge.STORE_PATH.read_bytes()
+            boundary = dict(register, pad='')
+            boundary['pad'] = ' '*(524288-len(json.dumps(boundary)))
+            self.assertEqual(self.call('calibration',boundary,local)[0],200)
+            # 본문을 보내기 전에 Content-Length만으로 거부해야 한다.
+            with closing(HTTPConnection(*self.server.server_address,timeout=2)) as client:
+                client.request('POST','/api/calibration',headers={
+                    'Cookie':local,'Origin':self.origin,'Content-Length':'524289'})
+                self.assertEqual(client.getresponse().status,400)
+            self.assertEqual(self.call('calibration',cookie=local)[2],{'mic':'a.txt'})
+            def start(worker,kind,target):
+                worker.target = target
+                worker.last,worker.kind,worker.choices = 0,kind,{}
+                worker.process = Mock()
+                worker.latest = dict(status='수신 중',rate=48000,bands=[-60]*31,readings=[dict(peak=-15)])
+            def poll(cookie):
+                return self.call('monitor',data,cookie)[2]['mic']
+            with patch.object(live.Audio,'__init__',start):
+                self.assertNotIn('spl',poll(local))
+            for action in ('register','remove'):
+                self.assertEqual(self.call('calibration',dict(action='apply',device='mic',offset=119),local)[0],200)
+                self.assertIn('spl',poll(remote))
+                self.assertEqual(self.call('calibration',dict(register,action=action),local)[0],200)
+                self.assertNotIn('spl',poll(remote))
+                self.assertNotIn('spl',poll(local))
+            self.assertEqual(bridge.STORE_PATH.read_bytes(),original)
+            path = Path(tmp)/'cal.json'
+            self.assertEqual(json.loads(path.read_bytes()),{})
+            path.write_text('broken')
+            self.assertEqual(self.call('calibration',cookie=local)[0],500)
+            self.assertEqual(self.call('calibration',register,local)[0],500)
+            self.assertEqual(path.read_text(),'broken')
+
+    def test_worker_isolation(self):
+        """SPEC-007-AC42 SPEC-007-AC82 SPEC-007-AC90 SPEC-007-AC91"""
+        from unittest.mock import Mock
+        import live
+        local = self.local()
+        data = dict(view='a',ip='',usb=dict(device='USB',left=1,right=2),
+                    mic=dict(device='mic'),channel=0,retry=False)
+        workers = []
+        def start(worker,kind,target):
+            worker.latest = dict(status='수신 중',readings=[dict(clips=0)])
+            worker.choices = {}
+            worker.active = set()
+            worker.target,worker.kind,worker.last = target,kind,self.clock.return_value
+            worker.process = Mock()
+            worker.process.poll.return_value = None
+            worker.process.kill.side_effect = lambda: setattr(worker.process.poll,'return_value',-9)
+            workers.append(worker)
+        with patch.object(live.Audio,'__init__',start):
+            self.call('monitor',data,local)
+            usb,mic = workers
+            self.clock.return_value = 1.5
+            self.call('monitor',data,local)
+            self.clock.return_value = 2.1
+            usb.last = 2
+            self.assertEqual(self.call('monitor',data,local)[2]['mic']['status'],'분석 지연')
+            self.clock.return_value = 3
+            self.server.service_actions()
+            mic.process.kill.assert_called_once()
+            usb.process.kill.assert_not_called()
+            self.assertEqual(self.call('monitor',dict(data,retry=True),local)[2]['mic']['status'],'수신 중')
+            self.assertEqual(len(workers),3)
+            self.assertIsNot(mic,workers[2])
+
     def test_tablet(self):
-        """SPEC-004-AC20 SPEC-004-AC64 SPEC-004-AC69 SPEC-004-AC79 SPEC-004-AC86"""
+        """SPEC-007-AC65 SPEC-004-AC20 SPEC-004-AC64 SPEC-004-AC69 SPEC-004-AC79 SPEC-004-AC86"""
         local = self.local()
         pair = self.call('pair', {}, local)[2]
         with patch.object(bridge.Handler, 'local', False):
@@ -136,7 +271,7 @@ class LaunchTest(unittest.TestCase):
                 self.assertEqual(self.call(path,{},cookie)[0],403)
 
     def test_streams(self):
-        """SPEC-004-AC44 SPEC-004-AC47 SPEC-004-AC85 SPEC-004-AC89"""
+        """SPEC-007-AC67 SPEC-004-AC44 SPEC-004-AC47 SPEC-004-AC85 SPEC-004-AC89"""
         local = self.local()
         def stream(cookie):
             c = HTTPConnection(*self.server.server_address,timeout=.95)
@@ -148,11 +283,10 @@ class LaunchTest(unittest.TestCase):
         def remote():
             code = self.call('pair',{},local)[2]
             return self.call('exchange',{'pin':code['pin']})[1].split(';')[0]
-        def wait(sock, send):
-            while sock.fileno() >= 0:
-                threading.Event().wait(.02)
-            send([1])
-        with patch('bridge.identify',return_value='연결됨'), patch('bridge.meters',side_effect=wait):
+        def wait(desk, send, stopped):
+            send('연결됨')
+            stopped.wait(2)
+        with patch('live.Desk.run'), patch('live.Desk.stream',wait):
             a,b,c = stream(remote()), stream(remote()), stream(local)
             self.call('revoke',{},local)
             self.assertEqual(a.read()+b.read(),b'')

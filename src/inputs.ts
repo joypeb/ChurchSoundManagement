@@ -28,6 +28,7 @@ export type InputsContext = {
 }
 
 export type InputsApi = {
+  readSettings: () => Settings
   resetSession: () => void
   discover: () => Promise<void>
   applyStore: (store: StoreData, autoRestore: boolean) => void
@@ -730,6 +731,7 @@ export function initInputs(ctx: InputsContext): InputsApi {
   baseline = formSnapshot()
 
   return {
+    readSettings,
     resetSession,
     discover: () => request('devices', {}),
     applyStore(store: StoreData, autoRestore: boolean) {
