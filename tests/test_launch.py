@@ -287,21 +287,26 @@ class LaunchTest(unittest.TestCase):
             self.assertIn('serverMonotonic', metrics)
             self.assertIn('lockWaitMaxMs', metrics)
             self.assertTrue(metrics['lockWaitComplete'])
-            # M8: 30분(1,800초) 동안 다량의 잠금이 발생해도 시작 시점의 1,200ms 대기가 유지됨
-            self.clock.return_value = 100.0
+            # M8: 30분(1,800초) 보존 + 소수점 초 경계(100.1초 대기를 100.9초 시작 시험에서 제외) 정확성
+            self.clock.return_value = 100.1
             self.server.record_lock(1200.0)
+            self.clock.return_value = 100.95
+            self.server.record_lock(5.0)
             for s in range(101, 1901):
                 self.clock.return_value = float(s)
                 for _ in range(3):
                     self.server.record_lock(1.0)
-            m30 = self.call('metrics?sinceMonotonic=100', cookie=local)[2]
+            m30 = self.call('metrics?sinceMonotonic=100.0', cookie=local)[2]
             self.assertTrue(m30['lockWaitComplete'])
             self.assertEqual(m30['lockWaitMaxMs'], 1200.0)
+            m_after = self.call('metrics?sinceMonotonic=100.9', cookie=local)[2]
+            self.assertTrue(m_after['lockWaitComplete'])
+            self.assertEqual(m_after['lockWaitMaxMs'], 5.0)
             # 보존 한도(3,600초) 초과 구간 조회는 미검증(lockWaitComplete=False, lockWaitMaxMs=None)
             for s in range(1901, 3800):
                 self.clock.return_value = float(s)
                 self.server.record_lock(1.0)
-            m_old = self.call('metrics?sinceMonotonic=100', cookie=local)[2]
+            m_old = self.call('metrics?sinceMonotonic=100.0', cookie=local)[2]
             self.assertFalse(m_old['lockWaitComplete'])
             self.assertIsNone(m_old['lockWaitMaxMs'])
             # M7: 잘못된 쿼리·음수·중복·단독 since·충돌 조합은 400 거부

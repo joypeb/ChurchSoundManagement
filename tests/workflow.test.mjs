@@ -1438,6 +1438,20 @@ test('SPEC-008-AC17 SPEC-008-AC21 SPEC-008-AC22 SPEC-008-AC23 보정 경합·양
   releaseInitialGet1()
   await page.locator('#cal-ref').filter({hasText:/119\.5 dB/}).waitFor()
   assert.equal(await page.innerText('#cal-name'), 'old.txt')
+  // 3차 리뷰: 파일 읽기 중에는 제거 클릭이 차단돼 등록/제거 순서 역전이 발생하지 않음
+  await page.evaluate(() => {
+    const input = document.getElementById('cal-file')
+    const dt = new DataTransfer()
+    const file = new File(['Sens Factor =-0.456dB\n10 0\n1000 0\n'], 'new.txt', { type: 'text/plain' })
+    const orig = file.arrayBuffer.bind(file)
+    file.arrayBuffer = () => new Promise(resolve => { window.__resumeRead = () => resolve(orig()) })
+    dt.items.add(file)
+    input.files = dt.files
+  })
+  await page.click('#cal-register')
+  await page.click('#cal-remove')
+  await page.evaluate(() => window.__resumeRead())
+  await page.locator('#cal-name').filter({hasText:'new.txt'}).waitFor()
   // H1 + AC23: 실제 제거 실행 후 지연된 초기 GET 도착해도 이전 파일명과 K 미복원
   holdInitialGet = true
   await page.click('#step-nav [data-step=devices]')

@@ -484,22 +484,24 @@ class ThreadingHTTPServer(http.server.ThreadingHTTPServer):
         self.calibration_names = None
         self.probing = set()
         self.stopping = False
-        self.lock_buckets = {}
+        self.lock_peaks = []
         self.lock_oldest = None
         super().__init__(*args)
 
     def record_lock(self, wait_ms):
-        sec = int(monotonic())
+        now = monotonic()
         if self.lock_oldest is None:
-            self.lock_oldest = sec
-        prev = self.lock_buckets.get(sec)
-        if prev is None or wait_ms > prev:
-            self.lock_buckets[sec] = wait_ms
-        if len(self.lock_buckets) > 3600:
-            cutoff = sec - 3600
-            for k in [k for k in self.lock_buckets if k <= cutoff]:
-                del self.lock_buckets[k]
-            self.lock_oldest = cutoff + 1
+            self.lock_oldest = now
+        cutoff = now - 3600
+        while self.lock_peaks and self.lock_peaks[0][0] < cutoff:
+            self.lock_peaks.pop(0)
+            self.lock_oldest = max(self.lock_oldest, cutoff)
+        while self.lock_peaks and self.lock_peaks[-1][1] <= wait_ms:
+            self.lock_peaks.pop()
+        self.lock_peaks.append((now, wait_ms))
+        if len(self.lock_peaks) > 7200:
+            evicted = self.lock_peaks.pop(0)
+            self.lock_oldest = max(self.lock_oldest, evicted[0])
 
     def issue_link(self):
         with self.lock:
@@ -785,9 +787,8 @@ class Handler(BaseHTTPRequestHandler):
                     items = [(addr[1], worker) for addr, worker in self.server.collectors.items()
                              if isinstance(worker, live.Audio) and hasattr(worker, 'metrics')]
                     oldest = self.server.lock_oldest
-                    since_sec = int(since_mono) if has_since_mono else 0
-                    lock_complete = not has_since_mono or oldest is None or since_sec >= oldest
-                    waits = [w for sec, w in self.server.lock_buckets.items() if sec >= since_sec] if lock_complete else []
+                    lock_complete = not has_since_mono or oldest is None or since_mono >= oldest
+                    max_wait = next((w for t, w in self.server.lock_peaks if t >= since_mono), 0.0) if lock_complete else None
                 devices = {}
                 by_kind = {}
                 for device, worker in items:
@@ -804,7 +805,7 @@ class Handler(BaseHTTPRequestHandler):
                     'audio': audio_metrics,
                     'devices': devices,
                     'lockWaitComplete': lock_complete,
-                    'lockWaitMaxMs': round(max(waits) if waits else 0.0, 2) if lock_complete else None,
+                    'lockWaitMaxMs': round(max_wait, 2) if lock_complete else None,
                 })
             if path == '/api/store':
                 try:

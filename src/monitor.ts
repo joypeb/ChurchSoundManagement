@@ -441,18 +441,21 @@ export function initMonitor(inputs: InputsApi, editor: EditorApi, expired: () =>
     el('cal-' + action).onclick = async () => {
       if (calBusy) return
       const current = view
+      const startGen = calGen
       const device = settings.mic.device
       let myCal = 0
+      let locked = false
       try {
         const f = file.files?.[0]
         if (action === 'register' && !f) throw Error('보정 파일을 선택하세요.')
         if (action === 'register' && f!.size > 262144) throw Error('보정 파일 용량 초과 (256 KiB)')
+        if (!local) return
+        calBusy = locked = true
         let content = ''
         if (action === 'register') {
           for (const b of new Uint8Array(await f!.arrayBuffer())) content += String.fromCharCode(b)
         }
-        if (view !== current || !local) return
-        calBusy = true
+        if (view !== current || calGen !== startGen || !local) return
         myCal = ++calGen
         const response = await fetch('/api/calibration', {
           method: 'POST',
@@ -475,12 +478,12 @@ export function initMonitor(inputs: InputsApi, editor: EditorApi, expired: () =>
         el('cal-message').textContent = action === 'apply' ? '보정 적용' : '미적용'
         offset.value = file.value = ''
       } catch (e) {
-        if (view === current && (!myCal || myCal === calGen)) {
+        if (view === current && (myCal ? myCal === calGen : calGen === startGen)) {
           calError = e instanceof Error ? e.message : '저장 실패'
           el('cal-message').textContent = calError
         }
       } finally {
-        if (myCal && myCal === calGen) calBusy = false
+        if (locked && view === current && (myCal ? myCal === calGen : calGen === startGen)) calBusy = false
       }
     }
   }
