@@ -315,6 +315,7 @@ class Desk:
                                     if pair:
                                         last_pair = pair
                                         extra = [p for p in pair_nodes(pair) if p not in self.nodes or now - self.nodes[p][0] >= 3]
+                                        base_allowed.update(pair_nodes(pair))
                                         allowed.update(pair_nodes(pair))
                                         enqueue(sorted(extra, reverse=True), urgent=True)
                     elif self.monitor and not values and not rta_hit and not src_hit and b'\0' in packet:

@@ -1333,6 +1333,7 @@ test('SPEC-008-AC17 SPEC-008-AC21 SPEC-008-AC22 SPEC-008-AC23 보정 경합·양
   let x32State = {status:'연결됨', names:['보컬'], channels:[-10], detail:{mix:'ON -5'}, gr:[-2]}
   let usbState = {status:'수신 중', rate:48000, readings:[{rms:-18,peak:-10,clips:0},{rms:-18,peak:-10,clips:0}], seq:1, drops:0, workerId:1}
   let holdInitialGet = false
+  let failMonitor = false
   let releaseInitialGet
   const initialGetGate = new Promise(r => { releaseInitialGet = r })
   // H3 & M1 검증용 시퀀스: 정상(1), 반복(1), 오류(readings 없음, seq=2→갱신 제외), 건너뜀(4), 동일워커 역순(2→무시), 워커재시작(workerId=2, seq=1→resets=1), 새워커(2)
@@ -1376,6 +1377,7 @@ test('SPEC-008-AC17 SPEC-008-AC21 SPEC-008-AC22 SPEC-008-AC23 보정 경합·양
   await page.route('**/api/monitor', route => {
     const req = route.request().postDataJSON()
     if (req.stop) return route.fulfill({json:{}})
+    if (failMonitor) return route.fulfill({status:500})
     const usb = usbEvents[Math.min(idx++, usbEvents.length - 1)]
     return route.fulfill({json:{
       x32:x32State,
@@ -1394,22 +1396,49 @@ test('SPEC-008-AC17 SPEC-008-AC21 SPEC-008-AC22 SPEC-008-AC23 보정 경합·양
   await page.locator('#cal-ref').filter({hasText:/119\.5 dB/}).waitFor()
   assert.equal(await page.inputValue('#cal-offset'), '')
   assert.match(await page.innerText('#live-detail'), /확인 필요 · 상대 측정/)
-  // AC21 + M2: 적용 → 재연결/누락(spl 소멸) → 복구(spl 복원) 시 보정 안내 양방향 동기화
+  // AC21 + M2: 적용 → 재연결/누락(spl 소멸) → 복구(spl 복원) → 통신 실패 시 보정 안내 양방향 동기화
   await page.fill('#cal-offset', '119.5')
   await page.click('#cal-apply')
   await page.locator('#cal-message').filter({hasText:'보정 적용'}).waitFor()
   await page.locator('#live-detail').filter({hasText:/dBA/}).waitFor()
+  const beforeMissing = (await page.evaluate(() => window.monitorMetrics())).mic.splMissing
   delete micState.spl
   micState.calibration = '확인 필요'
   await page.locator('#live-detail').filter({hasText:/확인 필요 · 상대 측정/}).waitFor()
   assert.notEqual(await page.innerText('#cal-message'), '보정 적용')
-  // H3: 동일 seq에서도 spl이 없으면 splMissing이 증가
-  const midMetrics = await page.evaluate(() => window.monitorMetrics())
-  assert.ok(midMetrics.mic.splMissing >= 1)
-  // M2: 정상 복구 시 보정 안내도 다시 '보정 적용'으로 동기화
+  // H3: 동일 seq에서도 spl이 없으면 splMissing이 실제 증가함
+  const afterMissing = (await page.evaluate(() => window.monitorMetrics())).mic.splMissing
+  assert.ok(afterMissing > beforeMissing)
+  // M2: 정상 복구 시 보정 안내 복원, 통신 실패(latest 소멸) 시 '보정 적용' 제거
   micState = {...micState, spl:[79,85,95], calibration:'보정 적용'}
   await page.locator('#cal-message').filter({hasText:'보정 적용'}).waitFor()
-  // H1 + AC23: 지연된 초기 GET이 제거 POST 뒤에 도착해도 이전 파일명과 K가 복원되지 않음
+  failMonitor = true
+  await page.locator('#signal-status').filter({hasText:/연동 프로그램 연결 실패/}).waitFor()
+  assert.notEqual(await page.innerText('#cal-message'), '보정 적용')
+  failMonitor = false
+  await page.locator('#cal-message').filter({hasText:'보정 적용'}).waitFor()
+  // Low-1: 파일 미선택 등록 검증 실패가 지연 중인 초기 GET을 무효화하지 않음
+  let releaseInitialGet1
+  const gate1 = new Promise(r => { releaseInitialGet1 = r })
+  const holdOnce = async route => {
+    const req = route.request()
+    if (req.method() === 'GET') {
+      await page.unroute('**/api/calibration*', holdOnce)
+      await gate1
+      return route.fulfill({json:{UMIK:{name:'old.txt', offset:119.5}}})
+    }
+    return route.fallback()
+  }
+  await page.route('**/api/calibration*', holdOnce)
+  await page.click('#step-nav [data-step=devices]')
+  await page.click('#step-nav [data-step=main]')
+  await page.click('#signal--2')
+  await page.click('#cal-register')
+  await page.locator('#cal-message').filter({hasText:/선택/}).waitFor()
+  releaseInitialGet1()
+  await page.locator('#cal-ref').filter({hasText:/119\.5 dB/}).waitFor()
+  assert.equal(await page.innerText('#cal-name'), 'old.txt')
+  // H1 + AC23: 실제 제거 실행 후 지연된 초기 GET 도착해도 이전 파일명과 K 미복원
   holdInitialGet = true
   await page.click('#step-nav [data-step=devices]')
   await page.click('#step-nav [data-step=main]')
@@ -1420,9 +1449,17 @@ test('SPEC-008-AC17 SPEC-008-AC21 SPEC-008-AC22 SPEC-008-AC23 보정 경합·양
   await page.waitForTimeout(80)
   assert.equal(await page.innerText('#cal-name'), '미등록')
   assert.ok(await page.isHidden('#cal-ref'))
-  // H3 + M1: usbEvents 전체 소화 후 검증 — 유효 갱신 4회(seq 1,4 + 새워커 1,2), resets=1, lastSeq=2, workerId=2
+  // H3(기준 보존): 마지막 이벤트 고정 후 monitorMetrics(true) 호출 시 동일 seq 반복은 신규 갱신 0회
+  idx = usbEvents.length - 1
+  await page.waitForTimeout(300)
+  const repeatCur = await page.evaluate(() => window.monitorMetrics(true).usb.lastSeq)
+  assert.equal(repeatCur, 2)
+  await page.waitForTimeout(320)
+  assert.equal((await page.evaluate(() => window.monitorMetrics())).usb.updates, 0)
+  // H3 + M1: usbEvents 전체 소화(새 워커 시작부터) — 유효 갱신 4회(seq 1,4 + 새워커 1,2), resets=1, lastSeq=2, workerId=2
+  await page.click('#step-nav [data-step=devices]')
   idx = 0
-  await page.evaluate(() => window.monitorMetrics(true))
+  await page.click('#step-nav [data-step=main]')
   await page.waitForTimeout(2100)
   const m = await page.evaluate(() => window.monitorMetrics())
   assert.equal(m.usb.workerId, 2)

@@ -286,8 +286,30 @@ class LaunchTest(unittest.TestCase):
             self.assertEqual(metrics['devices']['mic']['p95Ms'], 12.0)
             self.assertIn('serverMonotonic', metrics)
             self.assertIn('lockWaitMaxMs', metrics)
-            # M7: 잘못된 쿼리·음수·중복 파라미터는 400 거부
-            for bad_q in ('metrics?micSeq=abc', 'metrics?micSeq=-5', 'metrics?micSeq=5&micSeq=2', 'metrics?unknown=1'):
+            self.assertTrue(metrics['lockWaitComplete'])
+            # M8: 30분(1,800초) 동안 다량의 잠금이 발생해도 시작 시점의 1,200ms 대기가 유지됨
+            self.clock.return_value = 100.0
+            self.server.record_lock(1200.0)
+            for s in range(101, 1901):
+                self.clock.return_value = float(s)
+                for _ in range(3):
+                    self.server.record_lock(1.0)
+            m30 = self.call('metrics?sinceMonotonic=100', cookie=local)[2]
+            self.assertTrue(m30['lockWaitComplete'])
+            self.assertEqual(m30['lockWaitMaxMs'], 1200.0)
+            # 보존 한도(3,600초) 초과 구간 조회는 미검증(lockWaitComplete=False, lockWaitMaxMs=None)
+            for s in range(1901, 3800):
+                self.clock.return_value = float(s)
+                self.server.record_lock(1.0)
+            m_old = self.call('metrics?sinceMonotonic=100', cookie=local)[2]
+            self.assertFalse(m_old['lockWaitComplete'])
+            self.assertIsNone(m_old['lockWaitMaxMs'])
+            # M7: 잘못된 쿼리·음수·중복·단독 since·충돌 조합은 400 거부
+            for bad_q in (
+                'metrics?micSeq=abc', 'metrics?micSeq=-5', 'metrics?micSeq=5&micSeq=2',
+                'metrics?unknown=1', 'metrics?since=3000', 'metrics?device=mic&since=5&micSeq=5',
+                'metrics?device=mic&usbSeq=1', 'metrics?device=',
+            ):
                 self.assertEqual(self.call(bad_q, cookie=local)[0], 400)
             self.assertEqual(self.call('metrics', cookie=remote)[0], 403)
             self.assertEqual(self.call('metrics')[0], 401)

@@ -403,8 +403,11 @@ class MonitorTest(unittest.TestCase):
                 if t >= 0.4:
                     sock.fileno.return_value = -1
                     raise TimeoutError
+                # 방송 버스 최초 식별 직후(t=0.116) CH 01 선택 해제가 겹쳐도 방송 버스 긴급 조회가 유지됨 (M3/AC19)
+                if abs(t - 0.116) < 1e-6:
+                    desk.selected = set()
                 if abs(t - 0.2) < 1e-6:
-                    desk.selected = {1, 5}
+                    desk.selected = {5}
                 clock.return_value = round(t + 0.004, 3)
                 for key, pkt in events.items():
                     if abs(t - key) < 1e-6:

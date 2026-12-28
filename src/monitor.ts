@@ -206,9 +206,17 @@ export function initMonitor(inputs: InputsApi, editor: EditorApi, expired: () =>
   const freshStat = (now: number): KindStat => ({ workerId: 0, lastSeq: 0, updates: 0, lastAt: now, maxGapMs: 0, drops: 0, resets: 0, splMissing: 0 })
   let metricsStarted = performance.now()
   let stats = { usb: freshStat(metricsStarted), mic: freshStat(metricsStarted) }
-  const resetMetrics = () => {
-    metricsStarted = performance.now()
-    stats = { usb: freshStat(metricsStarted), mic: freshStat(metricsStarted) }
+  const resetMetrics = (preserveBaseline = false) => {
+    const now = performance.now()
+    metricsStarted = now
+    if (preserveBaseline) {
+      for (const kind of ['usb', 'mic'] as const) {
+        const prev = stats[kind]
+        stats[kind] = { ...freshStat(now), workerId: prev.workerId, lastSeq: prev.lastSeq, drops: prev.drops }
+      }
+    } else {
+      stats = { usb: freshStat(now), mic: freshStat(now) }
+    }
   }
   const validSpl = (spl?: Level[]) =>
     Array.isArray(spl) && spl.length === 3 && spl.every((v) => v === '−∞' || (typeof v === 'number' && Number.isFinite(v)))
@@ -236,7 +244,7 @@ export function initMonitor(inputs: InputsApi, editor: EditorApi, expired: () =>
     }
   }
   ;(window as unknown as { monitorMetrics?: (reset?: boolean) => unknown }).monitorMetrics = (reset = false) => {
-    if (reset) resetMetrics()
+    if (reset) resetMetrics(true)
     const now = performance.now()
     const summary = (s: KindStat) => ({
       workerId: s.workerId,
@@ -312,8 +320,8 @@ export function initMonitor(inputs: InputsApi, editor: EditorApi, expired: () =>
     el('live-routing').innerText = x?.routing?.join('\n') || 'Main LR · 방송 버스 · 무대 모니터 · FX 미감지'
     detail.replaceChildren()
     el('calibration').hidden = selected !== -2 || !local
-    if (latest && !calError)
-      el('cal-message').textContent = latest.mic.spl ? '보정 적용' : (latest.mic.calibration ?? '')
+    if (!calError)
+      el('cal-message').textContent = latest ? (latest.mic.spl ? '보정 적용' : (latest.mic.calibration ?? '')) : ''
     if (selected >= 0) {
       desk(x ?? { status: '' }, selected)
       if (selected) {
@@ -432,10 +440,9 @@ export function initMonitor(inputs: InputsApi, editor: EditorApi, expired: () =>
   for (const action of ['register', 'apply', 'remove']) {
     el('cal-' + action).onclick = async () => {
       if (calBusy) return
-      calBusy = true
       const current = view
-      const myCal = ++calGen
       const device = settings.mic.device
+      let myCal = 0
       try {
         const f = file.files?.[0]
         if (action === 'register' && !f) throw Error('보정 파일을 선택하세요.')
@@ -444,7 +451,9 @@ export function initMonitor(inputs: InputsApi, editor: EditorApi, expired: () =>
         if (action === 'register') {
           for (const b of new Uint8Array(await f!.arrayBuffer())) content += String.fromCharCode(b)
         }
-        if (view !== current || myCal !== calGen || !local) return
+        if (view !== current || !local) return
+        calBusy = true
+        myCal = ++calGen
         const response = await fetch('/api/calibration', {
           method: 'POST',
           body: JSON.stringify({
@@ -466,12 +475,12 @@ export function initMonitor(inputs: InputsApi, editor: EditorApi, expired: () =>
         el('cal-message').textContent = action === 'apply' ? '보정 적용' : '미적용'
         offset.value = file.value = ''
       } catch (e) {
-        if (view === current && myCal === calGen) {
+        if (view === current && (!myCal || myCal === calGen)) {
           calError = e instanceof Error ? e.message : '저장 실패'
           el('cal-message').textContent = calError
         }
       } finally {
-        if (myCal === calGen) calBusy = false
+        if (myCal && myCal === calGen) calBusy = false
       }
     }
   }

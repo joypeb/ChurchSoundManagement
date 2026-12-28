@@ -484,13 +484,22 @@ class ThreadingHTTPServer(http.server.ThreadingHTTPServer):
         self.calibration_names = None
         self.probing = set()
         self.stopping = False
-        self.lock_waits = []
+        self.lock_buckets = {}
+        self.lock_oldest = None
         super().__init__(*args)
 
     def record_lock(self, wait_ms):
-        self.lock_waits.append((monotonic(), wait_ms))
-        if len(self.lock_waits) > 7200:
-            del self.lock_waits[:len(self.lock_waits) - 7200]
+        sec = int(monotonic())
+        if self.lock_oldest is None:
+            self.lock_oldest = sec
+        prev = self.lock_buckets.get(sec)
+        if prev is None or wait_ms > prev:
+            self.lock_buckets[sec] = wait_ms
+        if len(self.lock_buckets) > 3600:
+            cutoff = sec - 3600
+            for k in [k for k in self.lock_buckets if k <= cutoff]:
+                del self.lock_buckets[k]
+            self.lock_oldest = cutoff + 1
 
     def issue_link(self):
         with self.lock:
@@ -757,10 +766,15 @@ class Handler(BaseHTTPRequestHandler):
                         if not re.fullmatch(r'\d+', params[name]):
                             raise ValueError
                         return int(params[name])
+                    if 'since' in params and 'device' not in params:
+                        raise ValueError
+                    if 'device' in params and (not params['device'].strip() or 'usbSeq' in params or 'micSeq' in params):
+                        raise ValueError
                     since_map = {'usb': parse_int('usbSeq'), 'mic': parse_int('micSeq')}
                     device_filter = params.get('device')
                     device_since = parse_int('since') if 'since' in params else None
-                    since_mono = float(params['sinceMonotonic']) if 'sinceMonotonic' in params else 0.0
+                    has_since_mono = 'sinceMonotonic' in params
+                    since_mono = float(params['sinceMonotonic']) if has_since_mono else 0.0
                     if not math.isfinite(since_mono) or since_mono < 0:
                         raise ValueError
                 except ValueError:
@@ -770,7 +784,10 @@ class Handler(BaseHTTPRequestHandler):
                     self.server.record_lock((monotonic() - wait_started) * 1000)
                     items = [(addr[1], worker) for addr, worker in self.server.collectors.items()
                              if isinstance(worker, live.Audio) and hasattr(worker, 'metrics')]
-                    waits = [w for t, w in self.server.lock_waits if t >= since_mono]
+                    oldest = self.server.lock_oldest
+                    since_sec = int(since_mono) if has_since_mono else 0
+                    lock_complete = not has_since_mono or oldest is None or since_sec >= oldest
+                    waits = [w for sec, w in self.server.lock_buckets.items() if sec >= since_sec] if lock_complete else []
                 devices = {}
                 by_kind = {}
                 for device, worker in items:
@@ -786,7 +803,8 @@ class Handler(BaseHTTPRequestHandler):
                     'serverMonotonic': monotonic(),
                     'audio': audio_metrics,
                     'devices': devices,
-                    'lockWaitMaxMs': round(max(waits) if waits else 0.0, 2),
+                    'lockWaitComplete': lock_complete,
+                    'lockWaitMaxMs': round(max(waits) if waits else 0.0, 2) if lock_complete else None,
                 })
             if path == '/api/store':
                 try:
