@@ -86,6 +86,27 @@ class BridgeTest(unittest.TestCase):
         for packet in packets:
             self.assertIn(packet.split(b'\0')[0],(b'/xinfo',b'/renew',b'/batchsubscribe',b'/xremote',b'/node',b'/-stat/rtasource'))
 
+    def test_xremote_disallowed_blocked(self):
+        """SPEC-008-AC6 허용 범위 밖 변경 알림은 조회와 X32 쓰기를 모두 차단한다."""
+        from unittest.mock import Mock
+        sock = Mock()
+        sock.fileno.return_value = 1
+        sock.recv.side_effect = [
+            bridge.osc('/-action/save', ',i'),
+            bridge.osc('/ch/99/eq/1/g', ',f'),
+            bridge.osc('/config/mute/1', ',i'),
+            OSError(),
+        ]
+        with patch('live.socket.socket', return_value=sock), patch('live.threading.Thread'), \
+             patch('live.monotonic', side_effect=[0, 0.02, 0.04, 0.06, 0.08]):
+            desk = bridge.live.Desk('127.0.0.1', bridge.osc, bridge.identify)
+            desk.run('127.0.0.1', bridge.osc, Mock(return_value='연결됨'))
+        packets = [args[0][0] for args in sock.send.call_args_list]
+        for packet in packets:
+            self.assertIn(packet.split(b'\0')[0], (b'/xinfo', b'/renew', b'/batchsubscribe', b'/xremote', b'/node', b'/-stat/rtasource'))
+        for forbidden in (b'-action/save', b'ch/99/eq/1', b'config/mute'):
+            self.assertFalse(any(forbidden in p for p in packets))
+
     def test_udp(self):
         """SPEC-002-AC3 SPEC-002-AC4 SPEC-002-AC5 SPEC-002-AC35"""
         with socket.socket(type=socket.SOCK_DGRAM) as peer:

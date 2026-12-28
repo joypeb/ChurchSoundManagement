@@ -484,6 +484,7 @@ class ThreadingHTTPServer(http.server.ThreadingHTTPServer):
         self.calibration_names = None
         self.probing = set()
         self.stopping = False
+        self.lock_wait_max = 0.0
         super().__init__(*args)
 
     def issue_link(self):
@@ -651,7 +652,9 @@ class Handler(BaseHTTPRequestHandler):
         except ValueError:
             return self.send_error(400)
         addresses = adapters(names=True) if kind == 'pair' else None
+        wait_started = monotonic()
         with s.lock:
+            s.lock_wait_max = max(s.lock_wait_max, (monotonic() - wait_started) * 1000)
             if s.stopping:
                 return self.send_error(503)
             if kind == 'exchange':
@@ -712,7 +715,7 @@ class Handler(BaseHTTPRequestHandler):
             raise ValueError(str(err)) from err
 
     def do_GET(self):
-        path = self.path.split('?', 1)[0]
+        path, _, query = self.path.partition('?')
         if path == '/api/session':
             return self._send_json(200, self.role)
         if path.startswith('/api/'):
@@ -724,9 +727,27 @@ class Handler(BaseHTTPRequestHandler):
                 try:
                     with calibration.LOCK:
                         entries = calibration.load()
+                    if query == 'detail=1':
+                        return self._send_json(200, {k: {'name': v['name'], 'offset': v['offset']} for k, v in entries.items()})
                     return self._send_json(200, {k: v['name'] for k, v in entries.items()})
                 except OSError:
                     return self._send_json(500, {'error': '보정 저장본을 읽을 수 없습니다.'})
+            if path == '/api/metrics':
+                if self.role != 'local':
+                    return self.send_error(403)
+                from urllib.parse import parse_qs
+                params = parse_qs(query)
+                def since(name):
+                    try:
+                        return max(0, int(params[name][0])) if name in params else 0
+                    except ValueError:
+                        return 0
+                with self.server.lock:
+                    audio_metrics = {}
+                    for worker in self.server.collectors.values():
+                        if isinstance(worker, live.Audio) and hasattr(worker, 'metrics'):
+                            audio_metrics[worker.kind] = worker.metrics(since(worker.kind + 'Seq'))
+                    return self._send_json(200, {'audio': audio_metrics, 'lockWaitMaxMs': round(self.server.lock_wait_max, 2)})
             if path == '/api/store':
                 try:
                     with STORE_LOCK:
@@ -938,7 +959,16 @@ class Handler(BaseHTTPRequestHandler):
                 except OSError:
                     result[kind] = {'status': '장치 열기 실패'}
                     continue
-            result[kind] = dict(worker.latest)
+            lock = getattr(worker, 'changed', None)
+            if lock:
+                with lock:
+                    result[kind] = dict(worker.latest)
+                    result[kind]['seq'] = worker.seq
+                    result[kind]['drops'] = worker.drops
+            else:
+                result[kind] = dict(worker.latest)
+                result[kind]['seq'] = getattr(worker, 'seq', 0)
+                result[kind]['drops'] = getattr(worker, 'drops', 0)
             if kind == 'usb':
                 result[kind].pop('isolated', None)
                 isolated = result['x32'].get('isolated') if 'X-USB' in target['device'].upper() else None
@@ -946,7 +976,7 @@ class Handler(BaseHTTPRequestHandler):
                 if item:
                     result[kind]['input'] = item
             if monotonic() - worker.last > 2 and result[kind]['status'] == '수신 중':
-                result[kind] = {'status': '분석 지연'}
+                result[kind] = {'status': '분석 지연', 'seq': result[kind]['seq'], 'drops': result[kind]['drops']}
             if kind == 'mic':
                 if server.calibration_names is None:
                     try:
@@ -979,7 +1009,9 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_error(401 if expired else 503)
             if kind in ('monitor', 'calibration'):
                 self.connection.settimeout(.2)
+                wait_started = monotonic()
                 with self.server.lock:
+                    self.server.lock_wait_max = max(self.server.lock_wait_max, (monotonic() - wait_started) * 1000)
                     if self.server.stopping:
                         return self.send_error(503)
                     if self.role and not self.server.role(self.sid):
@@ -1001,7 +1033,7 @@ class Handler(BaseHTTPRequestHandler):
                             self.server.applied[address] = entry
                         else:
                             self.server.applied.pop(address, None)
-                        result = {'name': entry and entry['name']}
+                        result = {'name': entry and entry['name'], 'offset': entry and entry['offset']}
                     expired = self.role and not self.server.role(self.sid)
                 if expired:
                     return self.send_error(401)

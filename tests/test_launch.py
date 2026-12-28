@@ -223,6 +223,63 @@ class LaunchTest(unittest.TestCase):
                 self.assertEqual(poll(local)['calibration'],'저장 오류')
                 self.assertEqual(poll(local)['calibration'],'저장 오류')
 
+    def test_calibration_reference_and_metrics(self):
+        """SPEC-008-AC22 SPEC-008-AC23 SPEC-008-AC53 로컬 전용 K 참고값, 원격 차단, 교체·제거 초기화 및 seq·drops·메모리 요약을 검증한다."""
+        import base64
+        import tempfile
+        from pathlib import Path
+        from unittest.mock import Mock
+        import live
+        local = self.local()
+        pair = self.call('pair', {}, local)[2]
+        with patch.object(bridge.Handler, 'local', False):
+            remote = self.call('exchange', {'qr': pair['qr']})[1].split(';')[0]
+        raw = base64.b64encode(b'Sens Factor =-0.456dB, SERNO: 7012345\n10 0\n1000 0\n').decode()
+        reg = dict(action='register', device='mic', name='umik.txt', content=raw)
+        data = dict(view='v1', ip='', usb=dict(device='', left=1, right=2), mic=dict(device='mic'), channel=0, retry=False)
+        workers = []
+        def start(worker, kind, target):
+            worker.changed = threading.Condition()
+            worker.seq = 5
+            worker.drops = 1
+            worker.processing = [(1, 12.0), (2, 18.0)]
+            worker.latest = dict(status='수신 중', rate=48000, bands=[-60] * 31, readings=[dict(peak=-15)])
+            worker.target, worker.kind, worker.last, worker.choices = target, kind, self.clock.return_value, {}
+            worker.process = Mock()
+            worker.process.poll.return_value = None
+            workers.append(worker)
+        with tempfile.TemporaryDirectory() as tmp, patch('calibration.PATH', Path(tmp) / 'cal.json'), \
+             patch.object(live.Audio, '__init__', start):
+            self.assertEqual(self.call('calibration', reg, local)[0], 200)
+            mon = self.call('monitor', data, local)[2]['mic']
+            self.assertEqual(mon['seq'], 5)
+            self.assertEqual(mon['drops'], 1)
+            self.assertEqual(self.call('calibration', dict(action='apply', device='mic', offset=119.5), local)[0], 200)
+            # 기존 파일명 조회 유지 및 detail=1 로컬 전용 K 참고값
+            self.assertEqual(self.call('calibration', cookie=local)[2], {'mic': 'umik.txt'})
+            self.assertEqual(self.call('calibration?detail=1', cookie=local)[2], {'mic': {'name': 'umik.txt', 'offset': 119.5}})
+            self.assertEqual(self.call('calibration?detail=1', cookie=remote)[0], 403)
+            # 재시작 시 자동 적용 금지 확인 (server.applied 비워도 detail=1은 참고값만 제공)
+            self.server.applied.clear()
+            self.assertNotIn('spl', self.call('monitor', data, local)[2]['mic'])
+            self.assertEqual(self.call('calibration?detail=1', cookie=local)[2]['mic']['offset'], 119.5)
+            # 교체 등록 시 이전 K 제거
+            self.assertEqual(self.call('calibration', dict(reg, name='umik2.txt'), local)[0], 200)
+            self.assertIsNone(self.call('calibration?detail=1', cookie=local)[2]['mic']['offset'])
+            # 제거 시 항목 삭제
+            self.assertEqual(self.call('calibration', dict(action='remove', device='mic'), local)[0], 200)
+            self.assertEqual(self.call('calibration?detail=1', cookie=local)[2], {})
+            # R-14 메모리 요약: 로컬 200, 원격 403, 미인증 401, 원본 미보존
+            status, _, metrics = self.call('metrics', cookie=local)
+            self.assertEqual(status, 200)
+            self.assertEqual(metrics['audio']['mic']['seq'], 5)
+            self.assertEqual(metrics['audio']['mic']['drops'], 1)
+            self.assertEqual(metrics['audio']['mic']['p95Ms'], 12.0)
+            self.assertIn('lockWaitMaxMs', metrics)
+            self.assertEqual(self.call('metrics', cookie=remote)[0], 403)
+            self.assertEqual(self.call('metrics')[0], 401)
+            self.assertEqual(sorted(p.name for p in Path(tmp).iterdir()), ['cal.json'])
+
     def test_worker_isolation(self):
         """SPEC-007-AC42 SPEC-007-AC82 SPEC-007-AC90 SPEC-007-AC91"""
         from unittest.mock import Mock
