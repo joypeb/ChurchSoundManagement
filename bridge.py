@@ -484,8 +484,13 @@ class ThreadingHTTPServer(http.server.ThreadingHTTPServer):
         self.calibration_names = None
         self.probing = set()
         self.stopping = False
-        self.lock_wait_max = 0.0
+        self.lock_waits = []
         super().__init__(*args)
+
+    def record_lock(self, wait_ms):
+        self.lock_waits.append((monotonic(), wait_ms))
+        if len(self.lock_waits) > 7200:
+            del self.lock_waits[:len(self.lock_waits) - 7200]
 
     def issue_link(self):
         with self.lock:
@@ -621,7 +626,9 @@ class Handler(BaseHTTPRequestHandler):
         with suppress(CookieError):
             cookie.load(self.headers.get('Cookie', ''))
         self.sid = cookie['sid'].value if 'sid' in cookie else ''
+        wait_started = monotonic()
         with self.server.lock:
+            self.server.record_lock((monotonic() - wait_started) * 1000)
             self.role = self.server.role(self.sid)
         if self.role == 'local' and not self.local:
             self.role = None
@@ -654,7 +661,7 @@ class Handler(BaseHTTPRequestHandler):
         addresses = adapters(names=True) if kind == 'pair' else None
         wait_started = monotonic()
         with s.lock:
-            s.lock_wait_max = max(s.lock_wait_max, (monotonic() - wait_started) * 1000)
+            s.record_lock((monotonic() - wait_started) * 1000)
             if s.stopping:
                 return self.send_error(503)
             if kind == 'exchange':
@@ -735,19 +742,52 @@ class Handler(BaseHTTPRequestHandler):
             if path == '/api/metrics':
                 if self.role != 'local':
                     return self.send_error(403)
-                from urllib.parse import parse_qs
-                params = parse_qs(query)
-                def since(name):
-                    try:
-                        return max(0, int(params[name][0])) if name in params else 0
-                    except ValueError:
-                        return 0
+                from urllib.parse import parse_qsl
+                pairs = parse_qsl(query, keep_blank_values=True)
+                params = {}
+                allowed_keys = {'device', 'since', 'usbSeq', 'micSeq', 'sinceMonotonic'}
+                for k, v in pairs:
+                    if k not in allowed_keys or k in params:
+                        return self._send_json(400, {'error': '입력 오류'})
+                    params[k] = v
+                try:
+                    def parse_int(name):
+                        if name not in params:
+                            return 0
+                        if not re.fullmatch(r'\d+', params[name]):
+                            raise ValueError
+                        return int(params[name])
+                    since_map = {'usb': parse_int('usbSeq'), 'mic': parse_int('micSeq')}
+                    device_filter = params.get('device')
+                    device_since = parse_int('since') if 'since' in params else None
+                    since_mono = float(params['sinceMonotonic']) if 'sinceMonotonic' in params else 0.0
+                    if not math.isfinite(since_mono) or since_mono < 0:
+                        raise ValueError
+                except ValueError:
+                    return self._send_json(400, {'error': '입력 오류'})
+                wait_started = monotonic()
                 with self.server.lock:
-                    audio_metrics = {}
-                    for worker in self.server.collectors.values():
-                        if isinstance(worker, live.Audio) and hasattr(worker, 'metrics'):
-                            audio_metrics[worker.kind] = worker.metrics(since(worker.kind + 'Seq'))
-                    return self._send_json(200, {'audio': audio_metrics, 'lockWaitMaxMs': round(self.server.lock_wait_max, 2)})
+                    self.server.record_lock((monotonic() - wait_started) * 1000)
+                    items = [(addr[1], worker) for addr, worker in self.server.collectors.items()
+                             if isinstance(worker, live.Audio) and hasattr(worker, 'metrics')]
+                    waits = [w for t, w in self.server.lock_waits if t >= since_mono]
+                devices = {}
+                by_kind = {}
+                for device, worker in items:
+                    if device_filter is not None and device != device_filter:
+                        continue
+                    since_val = device_since if device_filter is not None and device_since is not None else since_map.get(worker.kind, 0)
+                    summary = worker.metrics(since_val)
+                    summary['device'] = device
+                    devices[device] = summary
+                    by_kind.setdefault(worker.kind, []).append(summary)
+                audio_metrics = {k: v[0] for k, v in by_kind.items() if len(v) == 1}
+                return self._send_json(200, {
+                    'serverMonotonic': monotonic(),
+                    'audio': audio_metrics,
+                    'devices': devices,
+                    'lockWaitMaxMs': round(max(waits) if waits else 0.0, 2),
+                })
             if path == '/api/store':
                 try:
                     with STORE_LOCK:
@@ -959,24 +999,27 @@ class Handler(BaseHTTPRequestHandler):
                 except OSError:
                     result[kind] = {'status': '장치 열기 실패'}
                     continue
-            lock = getattr(worker, 'changed', None)
-            if lock:
-                with lock:
-                    result[kind] = dict(worker.latest)
-                    result[kind]['seq'] = worker.seq
-                    result[kind]['drops'] = worker.drops
+            if hasattr(worker, 'snapshot') and hasattr(worker, 'changed'):
+                latest, seq, drops, last_stamp, worker_id = worker.snapshot()
             else:
-                result[kind] = dict(worker.latest)
-                result[kind]['seq'] = getattr(worker, 'seq', 0)
-                result[kind]['drops'] = getattr(worker, 'drops', 0)
+                latest = dict(worker.latest)
+                seq = getattr(worker, 'seq', 0)
+                drops = getattr(worker, 'drops', 0)
+                last_stamp = worker.last
+                worker_id = getattr(worker, 'id', 0)
+            result[kind] = dict(latest)
+            result[kind]['seq'] = seq
+            result[kind]['drops'] = drops
+            if worker_id:
+                result[kind]['workerId'] = worker_id
             if kind == 'usb':
                 result[kind].pop('isolated', None)
                 isolated = result['x32'].get('isolated') if 'X-USB' in target['device'].upper() else None
-                item = worker.choose(key, isolated)
+                item = worker.choose(key, isolated, snapshot=(latest, seq))
                 if item:
                     result[kind]['input'] = item
-            if monotonic() - worker.last > 2 and result[kind]['status'] == '수신 중':
-                result[kind] = {'status': '분석 지연', 'seq': result[kind]['seq'], 'drops': result[kind]['drops']}
+            if monotonic() - last_stamp > 2 and result[kind]['status'] == '수신 중':
+                result[kind] = {'status': '분석 지연', 'seq': seq, 'drops': drops, **({'workerId': worker_id} if worker_id else {})}
             if kind == 'mic':
                 if server.calibration_names is None:
                     try:
@@ -1002,7 +1045,9 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_error(403)
         try:
             target = self._read_json(524288 if kind == 'calibration' else 4096)
+            wait_started = monotonic()
             with self.server.lock:
+                self.server.record_lock((monotonic() - wait_started) * 1000)
                 expired = self.role and not self.server.role(self.sid)
                 stopping = self.server.stopping
             if expired or stopping:
@@ -1011,7 +1056,7 @@ class Handler(BaseHTTPRequestHandler):
                 self.connection.settimeout(.2)
                 wait_started = monotonic()
                 with self.server.lock:
-                    self.server.lock_wait_max = max(self.server.lock_wait_max, (monotonic() - wait_started) * 1000)
+                    self.server.record_lock((monotonic() - wait_started) * 1000)
                     if self.server.stopping:
                         return self.send_error(503)
                     if self.role and not self.server.role(self.sid):

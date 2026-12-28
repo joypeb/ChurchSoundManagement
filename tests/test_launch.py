@@ -239,6 +239,7 @@ class LaunchTest(unittest.TestCase):
         data = dict(view='v1', ip='', usb=dict(device='', left=1, right=2), mic=dict(device='mic'), channel=0, retry=False)
         workers = []
         def start(worker, kind, target):
+            worker.id = len(workers) + 1
             worker.changed = threading.Condition()
             worker.seq = 5
             worker.drops = 1
@@ -254,7 +255,12 @@ class LaunchTest(unittest.TestCase):
             mon = self.call('monitor', data, local)[2]['mic']
             self.assertEqual(mon['seq'], 5)
             self.assertEqual(mon['drops'], 1)
+            self.assertEqual(mon['workerId'], 1)
             self.assertEqual(self.call('calibration', dict(action='apply', device='mic', offset=119.5), local)[0], 200)
+            # H2: 잘못된 감도 등록 실패 시 기존 파일과 적용 상태(spl) 모두 보존
+            bad_reg = dict(reg, content=base64.b64encode(b'Sens Factor =-0,456dB\n10 0\n1000 0\n').decode())
+            self.assertEqual(self.call('calibration', bad_reg, local)[0], 400)
+            self.assertIn('spl', self.call('monitor', data, local)[2]['mic'])
             # 기존 파일명 조회 유지 및 detail=1 로컬 전용 K 참고값
             self.assertEqual(self.call('calibration', cookie=local)[2], {'mic': 'umik.txt'})
             self.assertEqual(self.call('calibration?detail=1', cookie=local)[2], {'mic': {'name': 'umik.txt', 'offset': 119.5}})
@@ -269,13 +275,20 @@ class LaunchTest(unittest.TestCase):
             # 제거 시 항목 삭제
             self.assertEqual(self.call('calibration', dict(action='remove', device='mic'), local)[0], 200)
             self.assertEqual(self.call('calibration?detail=1', cookie=local)[2], {})
-            # R-14 메모리 요약: 로컬 200, 원격 403, 미인증 401, 원본 미보존
+            # M6: 같은 kind(mic)의 두 번째 장치 추가 시 devices에서 덮어쓰지 않고 분리 보존
+            self.call('monitor', dict(data, view='v2', mic=dict(device='mic2')), local)
             status, _, metrics = self.call('metrics', cookie=local)
             self.assertEqual(status, 200)
-            self.assertEqual(metrics['audio']['mic']['seq'], 5)
-            self.assertEqual(metrics['audio']['mic']['drops'], 1)
-            self.assertEqual(metrics['audio']['mic']['p95Ms'], 12.0)
+            self.assertIn('mic', metrics['devices'])
+            self.assertIn('mic2', metrics['devices'])
+            self.assertEqual(metrics['devices']['mic']['seq'], 5)
+            self.assertEqual(metrics['devices']['mic']['drops'], 1)
+            self.assertEqual(metrics['devices']['mic']['p95Ms'], 12.0)
+            self.assertIn('serverMonotonic', metrics)
             self.assertIn('lockWaitMaxMs', metrics)
+            # M7: 잘못된 쿼리·음수·중복 파라미터는 400 거부
+            for bad_q in ('metrics?micSeq=abc', 'metrics?micSeq=-5', 'metrics?micSeq=5&micSeq=2', 'metrics?unknown=1'):
+                self.assertEqual(self.call(bad_q, cookie=local)[0], 400)
             self.assertEqual(self.call('metrics', cookie=remote)[0], 403)
             self.assertEqual(self.call('metrics')[0], 401)
             self.assertEqual(sorted(p.name for p in Path(tmp).iterdir()), ['cal.json'])

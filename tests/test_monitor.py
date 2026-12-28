@@ -188,6 +188,12 @@ class MonitorTest(unittest.TestCase):
         self.assertIsNone(worker.choose('one',22))
         worker.seq += 1
         self.assertEqual(worker.choose('one',22)['readings'][0]['clips'],0)
+        # M5: snapshot으로 고정한 (latest, seq)를 choose에 넘기면 중간에 worker.latest가 바뀌어도 섞이지 않음
+        worker.last, worker.drops, worker.id = 10.0, 0, 99
+        snap = worker.snapshot()
+        worker.seq += 1
+        worker.latest = {'isolated':{'22':{'readings':[{'clips':99}]}}}
+        self.assertEqual(worker.choose('one', 22, snapshot=(snap[0], snap[1]))['readings'][0]['clips'], 0)
 
     def test_resonance(self):
         """SPEC-007-AC47 SPEC-007-AC98"""
@@ -300,6 +306,10 @@ class MonitorTest(unittest.TestCase):
                 self.assertAlmostEqual(entry['sensitivity'], -0.456)
             original = calibration.PATH.read_bytes()
             for bad in (
+                b'Sens Factor =-0,456dB' + body,
+                b'Sens Factor =1dB, Sens Factor =2dB' + body,
+                b'Sens Factor =-0.456dB"foo' + body,
+                b'"Sens Factor =-0.456dB"foo' + body,
                 b'Sens Factor =-0.456abc, SERNO: 7012345' + body,
                 b'Sens Factor =-0.456dBfoo, SERNO: 7012345' + body,
                 b'Sens Factor =-0.456 dBfoo, SERNO: 7012345' + body,
@@ -316,10 +326,13 @@ class MonitorTest(unittest.TestCase):
 
     def test_rta_boundaries(self):
         """SPEC-008-AC3 SPEC-008-AC4 44.1·48 kHz에서 31대역 인접 경계 중복·누락 없음과 총전력 오차 0.01 dB 이내를 검증한다."""
+        nominal = (20, 25, 31.5, 40, 50, 63, 80, 100, 125, 160, 200, 250, 315, 400, 500, 630,
+                   800, 1000, 1250, 1600, 2000, 2500, 3150, 4000, 5000, 6300, 8000, 10000, 12500, 16000, 20000)
+        expected_freqs = (nominal[0] * 10**-.05, *(math.sqrt(a * b) for a, b in zip(nominal, nominal[1:])), nominal[-1] * 10**.05)
         for rate in (44100, 48000):
             n = rate // 2
             size = 1 << (n - 1).bit_length()
-            edges = [min(size // 2, math.ceil(f * size / rate)) for f in dsp.BAND_EDGES]
+            edges = [min(size // 2, math.ceil(f * size / rate)) for f in expected_freqs]
             self.assertEqual(len(edges), 32)
             self.assertEqual(edges, sorted(edges))
             covered = [k for lo, hi in zip(edges, edges[1:]) for k in range(lo, hi)]
@@ -350,6 +363,10 @@ class MonitorTest(unittest.TestCase):
                             v = twiddle[k * stride] * a[idx + half]
                             a[idx], a[idx + half] = a[idx] + v, a[idx] - v
                     half *= 2
+                # 각 대역의 독립 계산 전력과 정확히 일치하는지 검증 (L1)
+                expected_bands = [sum(abs(z)**2 for z in a[lo:hi]) * 16 / (3 * size * n) for lo, hi in zip(edges, edges[1:])]
+                for actual_p, exp_p in zip(bands, expected_bands):
+                    self.assertAlmostEqual(actual_p, exp_p, places=12)
                 total = sum(abs(z)**2 for z in a[edges[0]:edges[-1]]) * 16 / (3 * size * n)
                 diff_db = abs(10 * math.log10(sum(bands) / total))
                 self.assertLessEqual(diff_db, 0.01)
@@ -450,7 +467,66 @@ class MonitorTest(unittest.TestCase):
         summary = worker.metrics()
         self.assertEqual(summary['drops'], 1)
         self.assertEqual(summary['count'], 2)
-        # 3,600개 구간의 오름차순 3,420번째 값(0-based index 3419) 확인
+        # 3,600개 구간의 오름차순 3,420번째 값(0-based index 3419) 및 불연속 구간 미검증(p95=None) 확인
+        worker.id = 7
         worker.processing = [(i, float(i)) for i in range(1, 3602)]
         self.assertEqual(worker.metrics(since=0)['p95Ms'], 3420.0)
+        self.assertTrue(worker.metrics(since=0)['complete'])
         self.assertEqual(worker.metrics(since=1)['p95Ms'], 3421.0)
+        # 중간 순번(2)이 빠진 불연속 구간은 contiguous=False, p95Ms=None
+        worker.processing = [(i, float(i)) for i in range(1, 3602) if i != 2]
+        gapped = worker.metrics(since=0)
+        self.assertFalse(gapped['contiguous'])
+        self.assertFalse(gapped['complete'])
+        self.assertIsNone(gapped['p95Ms'])
+        # L2: Desk에 불필요한 metrics 메서드가 없어야 함
+        self.assertFalse(hasattr(live.Desk, 'metrics'))
+
+    def test_xremote_boundary_and_timeout_cadence(self):
+        """SPEC-008-AC5 SPEC-008-AC7 SPEC-008-AC8 1초 경계 긴급 우선순위 보존, 선택 해제 차단 및 실제 대기 타임아웃 기준 1초 주기 준수를 검증한다."""
+        import socket
+        sock = Mock()
+        sock.fileno.return_value = 1
+        timeout = [0.05]
+        sock.settimeout.side_effect = lambda v: timeout.__setitem__(0, v)
+        with patch('live.socket.socket', return_value=sock), patch('live.threading.Thread'), \
+             patch('live.monotonic', return_value=0.0) as clock:
+            desk = live.Desk('127.0.0.1', bridge.osc, bridge.identify)
+            desk.selected = {1, 22}
+            sent_at = []
+            def record(packet):
+                if packet.startswith(bridge.osc('/node')):
+                    sent_at.append((round(clock.return_value, 4), packet))
+            sock.send.side_effect = record
+            fired = set()
+            def receive(size):
+                t = clock.return_value
+                if t >= 3.05:
+                    sock.fileno.return_value = -1
+                    raise TimeoutError
+                # t=0.996 부근에서 Main LR EQ 알림 + CH 32 추가 + CH 01 해제 테스트 (M3)
+                if 0.95 <= t < 1.0 and 'urgent' not in fired:
+                    fired.add('urgent')
+                    clock.return_value = 0.996
+                    desk.selected = {22, 32}
+                    return bridge.osc('/main/st/eq/1/g', ',f')
+                if 1.0 <= t < 1.5 and 'desel' not in fired:
+                    fired.add('desel')
+                    clock.return_value = round(t + 0.002, 4)
+                    return bridge.osc('/ch/01/eq/1/g', ',f')
+                clock.return_value = round(t + timeout[0], 4)
+                raise socket.timeout
+            sock.recv.side_effect = receive
+            desk.run('127.0.0.1', bridge.osc, Mock(return_value='연결됨'))
+        # M3: 0.996초의 main/st/eq/1 긴급 알림이 즉시 전송되고, 1.0초 재구성 후 첫 배치에서도 남은 CH 32 긴급 노드가 기존 CH 22보다 먼저 전송됨
+        main_eq_hits = [t for t, p in sent_at if 0.99 <= t <= 1.02 and p == bridge.osc('/node', ',s', 'main/st/eq/1')]
+        self.assertTrue(main_eq_hits)
+        first_after_one = [p for t, p in sent_at if t >= 1.0][:8]
+        self.assertTrue(any(b'ch/32/' in p for p in first_after_one))
+        # 선택 해제된 ch/01/eq/1은 1.0 이후 재조회되지 않음
+        self.assertFalse([t for t, p in sent_at if t >= 1.0 and p == bridge.osc('/node', ',s', 'ch/01/eq/1')])
+        # M4: 실제 타임아웃 대기에서도 CH 22 연속 조회 간격이 1.0초를 초과해 밀리지 않음
+        ch22_times = [t for t, p in sent_at if p == bridge.osc('/node', ',s', 'ch/22/eq/1')]
+        self.assertGreaterEqual(len(ch22_times), 3)
+        for a, b in zip(ch22_times, ch22_times[1:]):
+            self.assertLessEqual(b - a, 1.05)

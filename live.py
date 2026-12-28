@@ -1,4 +1,5 @@
 import routing
+import itertools
 import json
 import math
 import socket
@@ -10,9 +11,12 @@ from contextlib import suppress
 from pathlib import Path
 from time import monotonic
 
+AUDIO_IDS = itertools.count(1)
+
 
 class Audio:
     def __init__(self, kind, target):
+        self.id = next(AUDIO_IDS)
         self.target = target
         self.kind = kind
         self.changed = threading.Condition()
@@ -37,11 +41,19 @@ class Audio:
         self.active = set()
         threading.Thread(target=self.read, daemon=True).start()
 
-    def choose(self, key, number):
+    def snapshot(self):
+        with self.changed:
+            return dict(self.latest), self.seq, self.drops, self.last, self.id
+
+    def choose(self, key, number, snapshot=None):
+        if snapshot is None:
+            latest, seq = self.latest, self.seq
+        else:
+            latest, seq = snapshot
         if not number:
             self.choices.pop(key, None)
         elif key not in self.choices or self.choices[key][0] != number:
-            self.choices[key] = (number, self.seq, None)
+            self.choices[key] = (number, seq, None)
         active = {v[0] for v in self.choices.values()}
         if active != self.active and self.process.poll() is None:
             self.active = active
@@ -51,8 +63,8 @@ class Audio:
         if not number:
             return None
         _, start, baseline = self.choices[key]
-        item = self.latest.get('isolated', {}).get(str(number))
-        if not item or self.seq <= start:
+        item = latest.get('isolated', {}).get(str(number))
+        if not item or seq <= start:
             return None
         reading = item['readings'][0]
         if baseline is None or baseline > reading['clips']:
@@ -100,12 +112,15 @@ class Audio:
 
     def metrics(self, since=0):
         with self.changed:
-            samples = [ms for seq, ms in self.processing if seq > since][:3600]
+            window = [(seq, ms) for seq, ms in self.processing if since < seq <= since + 3600]
             status = self.latest.get('status', '')
-            seq, drops = self.seq, self.drops
-        ordered = sorted(samples)
+            seq, drops, worker_id = self.seq, self.drops, getattr(self, 'id', 0)
+        expected = list(range(since + 1, since + 1 + len(window)))
+        contiguous = [s for s, _ in window] == expected
+        ordered = sorted(ms for _, ms in window) if contiguous else []
         p95 = ordered[min(len(ordered) - 1, 3419 if len(ordered) >= 3600 else int((len(ordered) - 1) * .95))] if ordered else None
-        return dict(kind=self.kind, status=status, seq=seq, drops=drops, count=len(samples),
+        return dict(kind=self.kind, workerId=worker_id, status=status, seq=seq, drops=drops,
+                    count=len(window), contiguous=contiguous, complete=contiguous and len(window) == 3600,
                     p95Ms=p95, maxMs=ordered[-1] if ordered else None)
 
     def close(self):
@@ -145,14 +160,18 @@ class Desk:
             self.sock.settimeout(.1)
             refresh = query = legacy = 0
             allowed = set()
+            base_allowed = set()
             pending = []
             pending_set = set()
+            urgent_set = set()
             last_selected = set()
             last_pair = []
             next_batch = 0
 
             def enqueue(paths, urgent=False):
                 for p in paths:
+                    if urgent:
+                        urgent_set.add(p)
                     if p in pending_set:
                         if urgent:
                             pending.remove(p)
@@ -189,8 +208,10 @@ class Desk:
                         legacy = now + 8
                     refresh = query = 0
                     allowed = set()
+                    base_allowed = set()
                     pending.clear()
                     pending_set.clear()
+                    urgent_set.clear()
                     last_selected = set()
                     last_pair = []
                 if self.monitor and now >= refresh:
@@ -220,30 +241,47 @@ class Desk:
                         base_allowed.update(pair_nodes(pair))
                         priority = select_nodes(selected | {0}, nodes)
                         allowed = base_allowed | set(priority)
+                        carry = [p for p in pending if p in urgent_set and p in allowed]
                         self.sock.send(osc('/-stat/rtasource'))
                         pending.clear()
                         pending_set.clear()
+                        urgent_set.clear()
                         enqueue(sorted(base_allowed - set(priority), reverse=True))
                         enqueue(sorted(set(priority), reverse=True))
+                        enqueue(carry, urgent=True)
                         last_selected = selected
                         last_pair = pair
-                        query = now + 1
+                        query = query + 1 if query and now - query < 1 else now + 1
                     elif selected != last_selected:
                         added = selected - last_selected
+                        removed = last_selected - selected
                         last_selected = selected
+                        nodes = {p: v for p, (t, v) in self.nodes.items() if now - t < 3}
+                        if removed:
+                            priority = select_nodes(selected | {0}, nodes)
+                            allowed = base_allowed | set(priority)
+                            pending[:] = [p for p in pending if p in allowed]
+                            pending_set &= allowed
+                            urgent_set &= allowed
                         if added:
-                            nodes = {p: v for p, (t, v) in self.nodes.items() if now - t < 3}
+                            keep = [p for p in pending if p in urgent_set]
                             added_nodes = select_nodes(added, nodes)
                             allowed.update(added_nodes)
                             enqueue(sorted(added_nodes, reverse=True), urgent=True)
+                            enqueue(keep, urgent=True)
                 # FW 4.06은 한꺼번에 보낸 노드 조회 중 일부만 응답한다.
                 if pending and now >= next_batch:
                     for _ in range(min(8, len(pending))):
                         path = pending.pop()
                         pending_set.discard(path)
+                        urgent_set.discard(path)
                         self.sock.send(osc('/node', ',s', path))
                     next_batch = now + .014
-                self.sock.settimeout(.004 if pending else .05)
+                cap = .004 if pending else .05
+                if self.monitor:
+                    due = min([query, refresh] + ([next_batch] if pending else []))
+                    cap = max(.001, min(cap, due - now))
+                self.sock.settimeout(cap)
                 try:
                     packet = self.sock.recv(4096)
                 except socket.timeout:
@@ -363,16 +401,6 @@ class Desk:
                     names=[routing.name(nodes.get(f'ch/{i:02}/config','')) for i in range(1,33)],
                     routing=routing.summary(nodes,pair,levels), sends=sends, buses=buses,
                     matched=matched, isolated=isolated)
-
-    def metrics(self, since=0):
-        with self.changed:
-            samples = [ms for seq, ms in self.processing if seq > since][:3600]
-            status = self.latest.get('status', '')
-            seq, drops = self.seq, self.drops
-        ordered = sorted(samples)
-        p95 = ordered[min(len(ordered) - 1, 3419 if len(ordered) >= 3600 else int((len(ordered) - 1) * .95))] if ordered else None
-        return dict(kind=self.kind, status=status, seq=seq, drops=drops, count=len(samples),
-                    p95Ms=p95, maxMs=ordered[-1] if ordered else None)
 
     def close(self):
         self.sock.close()

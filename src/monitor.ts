@@ -18,6 +18,7 @@ type Audio = {
   peaks?: boolean[]
   seq?: number
   drops?: number
+  workerId?: number
 }
 type Snapshot = {
   x32: {
@@ -184,6 +185,10 @@ export function initMonitor(inputs: InputsApi, editor: EditorApi, expired: () =>
   let identity = '',
     view = '',
     selected = 0,
+    selectGen = 0,
+    calGen = 0,
+    calBusy = false,
+    calError = '',
     timer = 0,
     retry = false
   let request: AbortController | undefined
@@ -197,30 +202,36 @@ export function initMonitor(inputs: InputsApi, editor: EditorApi, expired: () =>
     ref.hidden = typeof value !== 'number'
     ref.textContent = typeof value === 'number' ? '직전 검증 기준 오프셋 K 참고: ' + value + ' dB' : ''
   }
-  type KindStat = { lastSeq: number; updates: number; lastAt: number; maxGapMs: number; drops: number; resets: number; splMissing: number }
-  const freshStat = (now: number): KindStat => ({ lastSeq: 0, updates: 0, lastAt: now, maxGapMs: 0, drops: 0, resets: 0, splMissing: 0 })
+  type KindStat = { workerId: number; lastSeq: number; updates: number; lastAt: number; maxGapMs: number; drops: number; resets: number; splMissing: number }
+  const freshStat = (now: number): KindStat => ({ workerId: 0, lastSeq: 0, updates: 0, lastAt: now, maxGapMs: 0, drops: 0, resets: 0, splMissing: 0 })
   let metricsStarted = performance.now()
   let stats = { usb: freshStat(metricsStarted), mic: freshStat(metricsStarted) }
   const resetMetrics = () => {
     metricsStarted = performance.now()
     stats = { usb: freshStat(metricsStarted), mic: freshStat(metricsStarted) }
   }
+  const validSpl = (spl?: Level[]) =>
+    Array.isArray(spl) && spl.length === 3 && spl.every((v) => v === '−∞' || (typeof v === 'number' && Number.isFinite(v)))
   const recordMetrics = (data: Snapshot) => {
     const now = performance.now()
     for (const kind of ['usb', 'mic'] as const) {
       const item = data[kind]
       const s = stats[kind]
-      if (typeof item.drops === 'number') s.drops = Math.max(s.drops, item.drops)
-      if (typeof item.seq === 'number' && item.seq > 0) {
-        if (item.seq > s.lastSeq) {
-          s.maxGapMs = Math.max(s.maxGapMs, now - s.lastAt)
-          s.lastAt = now
-          s.lastSeq = item.seq
-          s.updates++
-          if (kind === 'mic' && !(Array.isArray(item.spl) && item.spl.length === 3)) s.splMissing++
-        } else if (item.seq < s.lastSeq) {
+      if (typeof item.workerId === 'number' && item.workerId > 0) {
+        if (s.workerId && item.workerId !== s.workerId) {
           s.resets++
+          s.lastSeq = 0
         }
+        s.workerId = item.workerId
+      }
+      if (typeof item.drops === 'number') s.drops = Math.max(s.drops, item.drops)
+      const hasLevel = item.status === '수신 중' && Array.isArray(item.readings) && item.readings.length > 0
+      if (kind === 'mic' && hasLevel && !validSpl(item.spl)) s.splMissing++
+      if (hasLevel && typeof item.seq === 'number' && item.seq > s.lastSeq) {
+        s.maxGapMs = Math.max(s.maxGapMs, now - s.lastAt)
+        s.lastAt = now
+        s.lastSeq = item.seq
+        s.updates++
       }
     }
   }
@@ -228,6 +239,7 @@ export function initMonitor(inputs: InputsApi, editor: EditorApi, expired: () =>
     if (reset) resetMetrics()
     const now = performance.now()
     const summary = (s: KindStat) => ({
+      workerId: s.workerId,
       updates: s.updates,
       maxGapMs: Math.round(Math.max(s.maxGapMs, now - s.lastAt)),
       lastSeq: s.lastSeq,
@@ -256,7 +268,10 @@ export function initMonitor(inputs: InputsApi, editor: EditorApi, expired: () =>
         value: x?.channels?.[i],
       })
     })
-    if (!items.some((item) => item.id === selected)) selected = 0
+    if (!items.some((item) => item.id === selected)) {
+      selected = 0
+      selectGen++
+    }
     const channels = el('live-channels')
     if (items.length === 3) channels.textContent = '장비 체크에서 입력 채널에 역할을 지정하세요.'
     else if (channels.children.length !== items.length-3 || items.some(({id})=>id>0 && !document.getElementById('signal-'+id))) channels.replaceChildren()
@@ -280,6 +295,7 @@ export function initMonitor(inputs: InputsApi, editor: EditorApi, expired: () =>
       button.onclick = () => {
         if (selected === id) return
         selected = id
+        selectGen++
         if (latest) {
           latest.x32.detail = {}
           latest.x32.gr = latest.x32.sends = []
@@ -296,8 +312,8 @@ export function initMonitor(inputs: InputsApi, editor: EditorApi, expired: () =>
     el('live-routing').innerText = x?.routing?.join('\n') || 'Main LR · 방송 버스 · 무대 모니터 · FX 미감지'
     detail.replaceChildren()
     el('calibration').hidden = selected !== -2 || !local
-    if (!latest?.mic.spl && el('cal-message').textContent === '보정 적용')
-      el('cal-message').textContent = latest?.mic.calibration ?? ''
+    if (latest && !calError)
+      el('cal-message').textContent = latest.mic.spl ? '보정 적용' : (latest.mic.calibration ?? '')
     if (selected >= 0) {
       desk(x ?? { status: '' }, selected)
       if (selected) {
@@ -362,7 +378,7 @@ export function initMonitor(inputs: InputsApi, editor: EditorApi, expired: () =>
 
   async function poll() {
     const current = (request = new AbortController())
-    const selection = selected
+    const selGen = selectGen
     const channel = Math.max(selected, 0)
     const timeout = window.setTimeout(() => current.abort(), 3000)
     try {
@@ -374,10 +390,10 @@ export function initMonitor(inputs: InputsApi, editor: EditorApi, expired: () =>
       if (response.status === 401) return expired()
       if (!response.ok) throw Error()
       const data = await response.json()
-      if (current !== request || selection !== selected) return
+      if (current !== request || selGen !== selectGen) return
       latest = data
-      recordMetrics(data)
       render()
+      recordMetrics(data)
     } catch {
       if (current === request) {
         latest = undefined
@@ -393,6 +409,9 @@ export function initMonitor(inputs: InputsApi, editor: EditorApi, expired: () =>
     clearTimeout(timer)
     request?.abort()
     request = undefined
+    calGen++
+    calBusy = false
+    calError = ''
     if (view)
       void fetch('/api/monitor', {
         method: 'POST',
@@ -412,7 +431,10 @@ export function initMonitor(inputs: InputsApi, editor: EditorApi, expired: () =>
   }
   for (const action of ['register', 'apply', 'remove']) {
     el('cal-' + action).onclick = async () => {
+      if (calBusy) return
+      calBusy = true
       const current = view
+      const myCal = ++calGen
       const device = settings.mic.device
       try {
         const f = file.files?.[0]
@@ -422,7 +444,7 @@ export function initMonitor(inputs: InputsApi, editor: EditorApi, expired: () =>
         if (action === 'register') {
           for (const b of new Uint8Array(await f!.arrayBuffer())) content += String.fromCharCode(b)
         }
-        if (view !== current || !local) return
+        if (view !== current || myCal !== calGen || !local) return
         const response = await fetch('/api/calibration', {
           method: 'POST',
           body: JSON.stringify({
@@ -433,23 +455,30 @@ export function initMonitor(inputs: InputsApi, editor: EditorApi, expired: () =>
             offset: offset.valueAsNumber,
           }),
         })
-        if (current !== view) return
+        if (current !== view || myCal !== calGen) return
         if (response.status === 401) return expired()
         const data = await response.json()
-        if (view !== current) return
+        if (view !== current || myCal !== calGen) return
         if (!response.ok) throw Error(data.error)
+        calError = ''
         el('cal-name').textContent = data.name ?? '미등록'
         setCalRef(data.offset)
         el('cal-message').textContent = action === 'apply' ? '보정 적용' : '미적용'
         offset.value = file.value = ''
       } catch (e) {
-        if (view === current) el('cal-message').textContent = e instanceof Error ? e.message : '저장 실패'
+        if (view === current && myCal === calGen) {
+          calError = e instanceof Error ? e.message : '저장 실패'
+          el('cal-message').textContent = calError
+        }
+      } finally {
+        if (myCal === calGen) calBusy = false
       }
     }
   }
   return (active: boolean, role: string | null, generation: number) => {
     if (!active) {
       selected = 0
+      selectGen++
       return stop()
     }
     const next = inputs.readSettings()
@@ -464,12 +493,13 @@ export function initMonitor(inputs: InputsApi, editor: EditorApi, expired: () =>
     setCalRef(null)
     if (role) {
       const started = view = newId('monitor')
+      const myCal = ++calGen
       resetMetrics()
       if (local)
         void fetch('/api/calibration?detail=1')
           .then(async (r) => {
             const data = await r.json()
-            if (view === started) {
+            if (view === started && myCal === calGen) {
               const item = data[next.mic.device]
               const name = typeof item === 'string' ? item : item?.name
               const savedOffset = typeof item === 'object' ? item?.offset : null
