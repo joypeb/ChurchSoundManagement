@@ -188,6 +188,12 @@ class MonitorTest(unittest.TestCase):
         self.assertIsNone(worker.choose('one',22))
         worker.seq += 1
         self.assertEqual(worker.choose('one',22)['readings'][0]['clips'],0)
+        # M5: snapshot으로 고정한 (latest, seq)를 choose에 넘기면 중간에 worker.latest가 바뀌어도 섞이지 않음
+        worker.last, worker.drops, worker.id = 10.0, 0, 99
+        snap = worker.snapshot()
+        worker.seq += 1
+        worker.latest = {'isolated':{'22':{'readings':[{'clips':99}]}}}
+        self.assertEqual(worker.choose('one', 22, snapshot=(snap[0], snap[1]))['readings'][0]['clips'], 0)
 
     def test_resonance(self):
         """SPEC-007-AC47 SPEC-007-AC98"""
@@ -242,7 +248,7 @@ class MonitorTest(unittest.TestCase):
         self.assertEqual(after['readings'][0]['clips'],0)
 
     def test_node_refresh(self):
-        """SPEC-007-AC74 SPEC-007-AC78 변경 알림이 없어도 1초마다 두 화면의 노드를 재조회한다."""
+        """SPEC-007-AC74 SPEC-007-AC78 SPEC-008-AC8 변경 알림이 없어도 1초마다 두 화면의 노드를 재조회한다."""
         sock = Mock()
         sock.fileno.return_value = 1
         with patch('live.socket.socket',return_value=sock), patch('live.threading.Thread'), \
@@ -254,9 +260,11 @@ class MonitorTest(unittest.TestCase):
                 'config/routing/IN':(0,'AN9-16 AN1-8 AN17-24 AN25-32'),
             })
             batches = {}
+            sent_at = []
             def record(packet):
                 if packet.startswith(bridge.osc('/node')):
                     batches[clock.return_value] = batches.get(clock.return_value,0)+1
+                    sent_at.append((clock.return_value, packet))
             sock.send.side_effect = record
             def receive(size):
                 t = clock.return_value
@@ -271,11 +279,257 @@ class MonitorTest(unittest.TestCase):
             desk.run('127.0.0.1',bridge.osc,Mock(return_value='연결됨'))
             self.assertLessEqual(max(batches.values()),8)
             self.assertGreater(len(batches),2)
-            sent = [c.args[0] for c in sock.send.call_args_list]
             for n in ('01','22'):
-                self.assertEqual(sent.count(bridge.osc('/node',',s',f'ch/{n}/eq/1')),2)
-            self.assertEqual(sent.count(bridge.osc('/node',',s','headamp/008')),2)
+                pkt = bridge.osc('/node',',s',f'ch/{n}/eq/1')
+                self.assertEqual(len([t for t,p in sent_at if 0 <= t < 1 and p == pkt]),1)
+                self.assertEqual(len([t for t,p in sent_at if 1 <= t < 2 and p == pkt]),1)
+            ha = bridge.osc('/node',',s','headamp/008')
+            self.assertEqual(len([t for t,p in sent_at if 0 <= t < 2 and p == ha]),2)
             a,b = (desk.snapshot(n,dict(left=1,right=2)) for n in (1,22))
             self.assertEqual(a['detail']['eq/1'],'PEQ 1k +1 2')
             self.assertNotIn('eq/1',b['detail'])
             self.assertEqual(a['channels'],[-6.]*32)
+
+    def test_calibration_minidsp_header(self):
+        """SPEC-008-AC1 SPEC-008-AC2 공식 miniDSP 쉼표 헤더와 변형·잘못된 접미사를 검증한다."""
+        with tempfile.TemporaryDirectory() as folder, patch('calibration.PATH', Path(folder) / 'cal.json'):
+            body = b'\r\n10 0\r\n1000 0\r\n'
+            for header in (
+                b'Sens Factor =-0.456dB, SERNO: 7012345',
+                b'"Sens Factor =-0.456dB, SERNO: 7012345"',
+                b'*Sens Factor = -0.456 dB,SERNO: 7012345',
+                b'Sens Factor = -0.456 , SERNO: 7012345',
+                b'"Sens Factor = -0.456 dB"',
+            ):
+                entry = calibration.update(dict(device='mic', name='umik.txt', action='register',
+                                                content=encoded(header + body)))
+                self.assertAlmostEqual(entry['sensitivity'], -0.456)
+            original = calibration.PATH.read_bytes()
+            for bad in (
+                b'Sens Factor =-0,456dB' + body,
+                b'Sens Factor =1dB, Sens Factor =2dB' + body,
+                b'Sens Factor =-0.456dB"foo' + body,
+                b'"Sens Factor =-0.456dB"foo' + body,
+                b'Sens Factor =-0.456abc, SERNO: 7012345' + body,
+                b'Sens Factor =-0.456dBfoo, SERNO: 7012345' + body,
+                b'Sens Factor =-0.456 dBfoo, SERNO: 7012345' + body,
+                b'Sens Factor =nan, SERNO: 7012345' + body,
+                b'Sens Factor =inf, SERNO: 7012345' + body,
+                b'Sens Factor =-60.1dB, SERNO: 7012345' + body,
+                b'Sens Factor =60.1dB, SERNO: 7012345' + body,
+                b'Sens Factor =-0.456dB\nSens Factor =-0.456dB' + body,
+                b'*no sensitivity header' + body,
+            ):
+                with self.assertRaises(ValueError):
+                    calibration.update(dict(device='mic', name='bad.txt', action='register', content=encoded(bad)))
+                self.assertEqual(calibration.PATH.read_bytes(), original)
+
+    def test_rta_boundaries(self):
+        """SPEC-008-AC3 SPEC-008-AC4 44.1·48 kHz에서 31대역 인접 경계 중복·누락 없음과 총전력 오차 0.01 dB 이내를 검증한다."""
+        nominal = (20, 25, 31.5, 40, 50, 63, 80, 100, 125, 160, 200, 250, 315, 400, 500, 630,
+                   800, 1000, 1250, 1600, 2000, 2500, 3150, 4000, 5000, 6300, 8000, 10000, 12500, 16000, 20000)
+        expected_freqs = (nominal[0] * 10**-.05, *(math.sqrt(a * b) for a, b in zip(nominal, nominal[1:])), nominal[-1] * 10**.05)
+        for rate in (44100, 48000):
+            n = rate // 2
+            size = 1 << (n - 1).bit_length()
+            edges = [min(size // 2, math.ceil(f * size / rate)) for f in expected_freqs]
+            self.assertEqual(len(edges), 32)
+            self.assertEqual(edges, sorted(edges))
+            covered = [k for lo, hi in zip(edges, edges[1:]) for k in range(lo, hi)]
+            self.assertEqual(covered, list(range(edges[0], edges[-1])))
+            self.assertGreaterEqual(edges[0] * rate / size, 20 * 10**-.05)
+            self.assertLess((edges[-1] - 1) * rate / size, min(20000 * 10**.05, rate / 2))
+            for freq in (1120, 1410, math.sqrt(1000 * 1250)):
+                tone = [0.5 * math.sin(2 * math.pi * freq * i / rate) for i in range(n)]
+                bands = dsp.spectrum(tone, rate)
+                self.assertEqual(len(bands), 31)
+                a = [x * w for x, w in zip(tone, dsp.window(n))] + [0.] * (size - n)
+                j = 0
+                for i in range(1, size):
+                    bit = size >> 1
+                    while j & bit:
+                        j ^= bit
+                        bit >>= 1
+                    j ^= bit
+                    if j > i:
+                        a[i], a[j] = a[j], a[i]
+                twiddle = dsp.roots(size)
+                half = 1
+                while half < size:
+                    stride = size // (2 * half)
+                    for start in range(0, size, 2 * half):
+                        for k in range(half):
+                            idx = start + k
+                            v = twiddle[k * stride] * a[idx + half]
+                            a[idx], a[idx + half] = a[idx] + v, a[idx] - v
+                    half *= 2
+                # 각 대역의 독립 계산 전력과 정확히 일치하는지 검증 (L1)
+                expected_bands = [sum(abs(z)**2 for z in a[lo:hi]) * 16 / (3 * size * n) for lo, hi in zip(edges, edges[1:])]
+                for actual_p, exp_p in zip(bands, expected_bands):
+                    self.assertAlmostEqual(actual_p, exp_p, places=12)
+                total = sum(abs(z)**2 for z in a[edges[0]:edges[-1]]) * 16 / (3 * size * n)
+                diff_db = abs(10 * math.log10(sum(bands) / total))
+                self.assertLessEqual(diff_db, 0.01)
+            for analyzer, chs in (
+                (dsp.Analyzer(rate, True), [[0.1 * math.sin(2 * math.pi * 1410 * i / rate) for i in range(n)]] * 2),
+                (dsp.Analyzer(rate, False), [[0.1 * math.sin(2 * math.pi * 1120 * i / rate) for i in range(n)]]),
+            ):
+                self.assertEqual(len(analyzer.measure(chs)['bands']), 31)
+
+    def test_xremote_priority_and_broadcast_first_detect(self):
+        """SPEC-008-AC5 SPEC-008-AC7 SPEC-008-AC19 SPEC-008-AC20 알림 중복 합치기·선택 전환 우선·방송 버스 즉시 조회를 검증한다."""
+        sock = Mock()
+        sock.fileno.return_value = 1
+        with patch('live.socket.socket', return_value=sock), patch('live.threading.Thread'), \
+             patch('live.monotonic', return_value=0) as clock:
+            desk = live.Desk('127.0.0.1', bridge.osc, bridge.identify)
+            desk.selected = {1}
+            events = {
+                0.02: bridge.osc('/ch/01/eq/1/g', ',f'),
+                0.024: bridge.osc('/ch/01/eq/1/g', ',f'),
+                0.028: bridge.osc('/ch/01/eq/1', ',s', 'PEQ'),
+                0.1: bridge.osc('node', ',s', '/bus/11/config "PC-L" 1 YE 1'),
+                0.104: bridge.osc('node', ',s', '/bus/12/config "PC-R" 1 YE 1'),
+                0.108: bridge.osc('node', ',s', '/outputs/main/11 14 PRE'),
+                0.112: bridge.osc('node', ',s', '/outputs/main/12 15 PRE'),
+            }
+            sent_times = []
+            def record(packet):
+                if packet.startswith(bridge.osc('/node')):
+                    sent_times.append((clock.return_value, packet))
+            sock.send.side_effect = record
+            def receive(size):
+                t = clock.return_value
+                if t >= 0.4:
+                    sock.fileno.return_value = -1
+                    raise TimeoutError
+                # 방송 버스 최초 식별 직후(t=0.116) CH 01 선택 해제가 겹쳐도 방송 버스 긴급 조회가 유지됨 (M3/AC19)
+                if abs(t - 0.116) < 1e-6:
+                    desk.selected = set()
+                if abs(t - 0.2) < 1e-6:
+                    desk.selected = {5}
+                clock.return_value = round(t + 0.004, 3)
+                for key, pkt in events.items():
+                    if abs(t - key) < 1e-6:
+                        return pkt
+                raise socket.timeout
+            import socket
+            sock.recv.side_effect = receive
+            desk.run('127.0.0.1', bridge.osc, Mock(return_value='연결됨'))
+        # AC5: t=0.02~0.028의 3회 중복 알림이 1회만 재조회됨 (t=0 정기조회 1회 + 알림 재조회 1회 = 총 2회)
+        eq1_after_notify = [t for t, p in sent_times if t > 0.02 and p == bridge.osc('/node', ',s', 'ch/01/eq/1')]
+        self.assertEqual(len(eq1_after_notify), 1)
+        # AC7: t=0.2에 새로 선택한 CH 05 상세를 다음 정기 조회(t=1.0) 전에 즉시 조회
+        ch5_times = [t for t, p in sent_times if p == bridge.osc('/node', ',s', 'ch/05/eq/1')]
+        self.assertTrue(ch5_times and ch5_times[0] < 0.3)
+        # AC19: t=0.112 방송 버스 최초 식별 즉시 누락된 bus EQ·dyn·fxrtn 방송 리턴을 t<0.4 전에 조회
+        for node in ('bus/11/eq', 'bus/11/dyn', 'bus/11/eq/1', 'fxrtn/01/mix/11'):
+            hits = [t for t, p in sent_times if t > 0.112 and p == bridge.osc('/node', ',s', node)]
+            self.assertTrue(hits, f'{node} not queried immediately')
+        # AC20: 후보가 둘 이상이면 방송 버스 미감지 및 공유 경고 미표시
+        ambiguous = {
+            'bus/11/config': '"PC-L"', 'bus/12/config': '"PC-R"',
+            'bus/13/config': '"방송-L"', 'bus/14/config': '"방송-R"',
+            'outputs/main/11': '14 PRE', 'outputs/main/12': '15 PRE',
+            'outputs/main/13': '16 PRE', 'outputs/main/14': '17 PRE',
+            'fx/1': 'RPLT', 'fx/1/source': 'MIX15 MIX15', 'bus/15/mix': 'ON 0.0',
+            'fxrtn/01/mix': 'ON -5 ON', 'fxrtn/02/mix': 'ON -5 ON',
+        }
+        self.assertEqual(routing.broadcast(ambiguous), [])
+        text = '\n'.join(routing.summary(ambiguous, [], [-6] * 49))
+        self.assertIn('방송 버스 미감지', text)
+        self.assertNotIn('현장·방송 공유', text)
+
+    def test_audio_metrics_and_drops(self):
+        """SPEC-008-AC53 조회 사이의 단발 표본 누락 이력을 정상 수신 재개 후에도 누적하고 p95를 계산한다."""
+        worker = live.Audio.__new__(live.Audio)
+        worker.kind = 'usb'
+        worker.changed = threading.Condition()
+        worker.seq = 0
+        worker.drops = 0
+        worker.processing = []
+        worker.latest = {'status': '확인 중'}
+        worker.last = 0
+        worker.process = Mock()
+        seen = []
+        class Stream:
+            def __enter__(self): return self
+            def __exit__(self, *args): pass
+            def __iter__(self):
+                for item in (
+                    {'status': '수신 중', 'processingMs': 10.5},
+                    {'status': '분석 지연 · 표본 누락'},
+                    {'status': '수신 중', 'processingMs': 25.0},
+                ):
+                    yield json.dumps(item) + '\n'
+                    seen.append((worker.latest['status'], worker.seq, worker.drops))
+        worker.process.stdout = Stream()
+        worker.process.stdin = Mock()
+        worker.read()
+        self.assertEqual(seen, [('수신 중', 1, 0), ('분석 지연 · 표본 누락', 1, 1), ('수신 중', 2, 1)])
+        summary = worker.metrics()
+        self.assertEqual(summary['drops'], 1)
+        self.assertEqual(summary['count'], 2)
+        # 3,600개 구간의 오름차순 3,420번째 값(0-based index 3419) 및 불연속 구간 미검증(p95=None) 확인
+        worker.id = 7
+        worker.processing = [(i, float(i)) for i in range(1, 3602)]
+        self.assertEqual(worker.metrics(since=0)['p95Ms'], 3420.0)
+        self.assertTrue(worker.metrics(since=0)['complete'])
+        self.assertEqual(worker.metrics(since=1)['p95Ms'], 3421.0)
+        # 중간 순번(2)이 빠진 불연속 구간은 contiguous=False, p95Ms=None
+        worker.processing = [(i, float(i)) for i in range(1, 3602) if i != 2]
+        gapped = worker.metrics(since=0)
+        self.assertFalse(gapped['contiguous'])
+        self.assertFalse(gapped['complete'])
+        self.assertIsNone(gapped['p95Ms'])
+        # L2: Desk에 불필요한 metrics 메서드가 없어야 함
+        self.assertFalse(hasattr(live.Desk, 'metrics'))
+
+    def test_xremote_boundary_and_timeout_cadence(self):
+        """SPEC-008-AC5 SPEC-008-AC7 SPEC-008-AC8 1초 경계 긴급 우선순위 보존, 선택 해제 차단 및 실제 대기 타임아웃 기준 1초 주기 준수를 검증한다."""
+        import socket
+        sock = Mock()
+        sock.fileno.return_value = 1
+        timeout = [0.05]
+        sock.settimeout.side_effect = lambda v: timeout.__setitem__(0, v)
+        with patch('live.socket.socket', return_value=sock), patch('live.threading.Thread'), \
+             patch('live.monotonic', return_value=0.0) as clock:
+            desk = live.Desk('127.0.0.1', bridge.osc, bridge.identify)
+            desk.selected = {1, 22}
+            sent_at = []
+            def record(packet):
+                if packet.startswith(bridge.osc('/node')):
+                    sent_at.append((round(clock.return_value, 4), packet))
+            sock.send.side_effect = record
+            fired = set()
+            def receive(size):
+                t = clock.return_value
+                if t >= 3.05:
+                    sock.fileno.return_value = -1
+                    raise TimeoutError
+                # t=0.996 부근에서 Main LR EQ 알림 + CH 32 추가 + CH 01 해제 테스트 (M3)
+                if 0.95 <= t < 1.0 and 'urgent' not in fired:
+                    fired.add('urgent')
+                    clock.return_value = 0.996
+                    desk.selected = {22, 32}
+                    return bridge.osc('/main/st/eq/1/g', ',f')
+                if 1.0 <= t < 1.5 and 'desel' not in fired:
+                    fired.add('desel')
+                    clock.return_value = round(t + 0.002, 4)
+                    return bridge.osc('/ch/01/eq/1/g', ',f')
+                clock.return_value = round(t + timeout[0], 4)
+                raise socket.timeout
+            sock.recv.side_effect = receive
+            desk.run('127.0.0.1', bridge.osc, Mock(return_value='연결됨'))
+        # M3: 0.996초의 main/st/eq/1 긴급 알림이 즉시 전송되고, 1.0초 재구성 후 첫 배치에서도 남은 CH 32 긴급 노드가 기존 CH 22보다 먼저 전송됨
+        main_eq_hits = [t for t, p in sent_at if 0.99 <= t <= 1.02 and p == bridge.osc('/node', ',s', 'main/st/eq/1')]
+        self.assertTrue(main_eq_hits)
+        first_after_one = [p for t, p in sent_at if t >= 1.0][:8]
+        self.assertTrue(any(b'ch/32/' in p for p in first_after_one))
+        # 선택 해제된 ch/01/eq/1은 1.0 이후 재조회되지 않음
+        self.assertFalse([t for t, p in sent_at if t >= 1.0 and p == bridge.osc('/node', ',s', 'ch/01/eq/1')])
+        # M4: 실제 타임아웃 대기에서도 CH 22 연속 조회 간격이 1.0초를 초과해 밀리지 않음
+        ch22_times = [t for t, p in sent_at if p == bridge.osc('/node', ',s', 'ch/22/eq/1')]
+        self.assertGreaterEqual(len(ch22_times), 3)
+        for a, b in zip(ch22_times, ch22_times[1:]):
+            self.assertLessEqual(b - a, 1.05)
