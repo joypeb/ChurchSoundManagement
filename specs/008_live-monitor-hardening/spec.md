@@ -1,6 +1,6 @@
 # SPEC-008: 실시간 모니터 안정화와 실기 검증
 
-- 상태: 리뷰중
+- 상태: 승인됨
 - 선행 아이디어: [실시간 모니터 실기 검증](../../ideas/2026-12-23_live-monitor-hardware-verification.md)
 - 관련 문서: [adr.md](./adr.md) | [plan.md](./plan.md) | [review.md](./review.md) | [glossary.md](../../domain/glossary.md)
 

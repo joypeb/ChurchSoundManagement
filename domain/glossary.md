@@ -48,3 +48,5 @@
 | OSC 대체 모드 | oscFallback | USB 방송 입력을 받지 못할 때 X32의 방송 버스 미터를 OSC로 조회하는 상태 | — |
 | 탭 포인트 | tapPoint | 신호 처리 경로에서 전송 또는 출력용 신호를 가져오는 지점 | — |
 | 보정 파일 | calibrationFile | UMIK-1의 감도와 주파수별 보정값을 담은 장치별 파일 | — |
+| 기준 오프셋 K | calibrationOffset | UMIK-1의 상대 음압(dBFS)을 절대 음압(dB SPL)으로 환산하기 위해 실측해 수동 확인한 보정 오프셋(dB) | — |
+| 저역 비중(C−A) | lowEndRatio | UMIK-1 절대 음압에서 C 가중 음압(dBC)과 A 가중 음압(dBA)의 차이로 나타낸 저역 에너지 지표 | — |
