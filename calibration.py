@@ -42,11 +42,14 @@ def parse(name, content):
     curve = []
     for line in raw.decode('utf-8-sig').splitlines():
         line = line.strip()
-        header = re.match(r'^["*]?\s*Sens Factor\s*=\s*([^\s"]+)', line, re.I)
+        header = re.match(r'^["*]?\s*Sens Factor\s*=\s*(.+)$', line, re.I)
         if header:
             if sensitivity is not None:
                 raise ValueError('감도 중복')
-            sensitivity = float(header[1].lower().removesuffix('db'))
+            token = re.match(r'([+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?)(?:\s*db)?\s*(?:[,*"]|$)', header[1], re.I)
+            if not token:
+                raise ValueError('감도를 확인하세요.')
+            sensitivity = float(token[1])
         elif line and not line.startswith(('"', '*')):
             fields = line.split()
             if len(fields) not in (2, 3) or len(fields) == 3 and not math.isfinite(float(fields[2])):

@@ -6,6 +6,7 @@ from functools import lru_cache
 
 CENTERS = (20, 25, 31.5, 40, 50, 63, 80, 100, 125, 160, 200, 250, 315, 400, 500, 630,
            800, 1000, 1250, 1600, 2000, 2500, 3150, 4000, 5000, 6300, 8000, 10000, 12500, 16000, 20000)
+BAND_EDGES = (CENTERS[0] * 10**-.05, *(math.sqrt(a * b) for a, b in zip(CENTERS, CENTERS[1:])), CENTERS[-1] * 10**.05)
 
 
 def db(power):
@@ -45,10 +46,8 @@ def spectrum(samples, rate):
                 v = twiddle[k * stride] * a[i + half]
                 a[i], a[i + half] = a[i] + v, a[i] - v
         half *= 2
-    def edge(freq):
-        return min(size // 2, math.ceil(freq * size / rate))
-    return [sum(abs(z)**2 for z in a[edge(f * 10**-.05):edge(f * 10**.05)]) * 16 / (3 * size * n)
-            for f in CENTERS]
+    edges = [min(size // 2, math.ceil(f * size / rate)) for f in BAND_EDGES]
+    return [sum(abs(z)**2 for z in a[lo:hi]) * 16 / (3 * size * n) for lo, hi in zip(edges, edges[1:])]
 
 
 def biquad(rate, shelf):
