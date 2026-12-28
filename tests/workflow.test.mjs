@@ -1155,7 +1155,7 @@ test('SPEC-007-AC20 SPEC-007-AC21 SPEC-007-AC22 SPEC-007-AC23 SPEC-007-AC24 SPEC
     if (pausePoll) await new Promise(resolve => { releasePoll = resolve })
     await route.fulfill({json:snapshot})
   })
-  await page.route('**/api/calibration', route=>route.fulfill({json:{}}))
+  await page.route('**/api/calibration*', route=>route.fulfill({json:{}}))
   await page.reload()
   await page.waitForSelector('#cc-btn[data-auth-state=ok]')
   await page.click('#next-step')
@@ -1230,4 +1230,153 @@ test('SPEC-007-AC54 SPEC-007-AC70 SPEC-007-AC73 위치 미지정·복수 위치 
     await page.locator('#signal-status').filter({hasText:/연결됨/}).waitFor()
     assert.equal(await page.innerText('#detail-title'),'X32 현장')
   }
+})
+
+test('SPEC-008-AC9 SPEC-008-AC10 SPEC-008-AC11 pagehide 후 visibilitychange 복귀·중복 차단·지연 응답 무시·만료/타단계 비재개', async t => {
+  const {page,hooks} = await createApp(t)
+  hooks.session = 'remote'
+  let calls = 0
+  let holdSlow = false
+  let releaseSlow
+  const slowDone = new Promise(r => { releaseSlow = r })
+  await page.route('**/api/monitor', async route => {
+    const req = route.request().postDataJSON()
+    if (req.stop) return route.fulfill({json:{}})
+    calls++
+    if (holdSlow) {
+      holdSlow = false
+      await slowDone
+      return route.fulfill({json:{
+        x32:{status:'연결됨', names:['오래된 채널','새 채널'], channels:[-5,-6], detail:{mix:'STALE'}},
+        usb:{status:'수신 중', seq:1, drops:0}, mic:{status:'수신 중', seq:1, drops:0}
+      }})
+    }
+    await route.fulfill({json:{
+      x32:{status:'연결됨', names:['채널1','채널2'], channels:[-5,-6], detail:{mix:'FRESH-' + req.channel}},
+      usb:{status:'수신 중', seq:calls, drops:0}, mic:{status:'수신 중', seq:calls, drops:0}
+    }})
+  })
+  await page.reload()
+  await page.waitForSelector('#cc-btn[data-auth-state=ok]')
+  await page.click('#next-step')
+  await page.getByLabel('CH 01 역할',{exact:true}).selectOption('피아노')
+  await page.getByLabel('CH 02 역할',{exact:true}).selectOption('리드 보컬')
+  await page.click('#step-nav [data-step=main]')
+  await page.locator('#signal-1').waitFor()
+  await page.click('#signal-1')
+  await page.locator('#live-detail').filter({hasText:/FRESH-1/}).waitFor()
+  // pagehide 후 visibilitychange 단독 복귀 + pageshow 동반 시 중복 폴링 없음 (AC9)
+  holdSlow = true
+  await page.evaluate(() => window.dispatchEvent(new Event('pagehide')))
+  const afterHide = calls
+  await page.evaluate(() => {
+    Object.defineProperty(document, 'hidden', { configurable: true, get: () => false })
+    document.dispatchEvent(new Event('visibilitychange'))
+    window.dispatchEvent(new Event('pageshow'))
+  })
+  await page.waitForTimeout(100)
+  assert.equal(calls, afterHide + 1)
+  assert.equal(await page.innerText('#detail-title'), 'CH 01')
+  // 복귀 직후 선택 변경 후 이전 지연 응답 도착 시 무시 (AC10)
+  await page.click('#signal-2')
+  releaseSlow()
+  await page.locator('#live-detail').filter({hasText:/FRESH-2/}).waitFor()
+  assert.doesNotMatch(await page.innerText('#live-detail'), /STALE/)
+  assert.ok(calls > afterHide)
+  // 다른 작업 단계에서 복귀 시 메인화면 조회 비재개 (AC11)
+  await page.click('#step-nav [data-step=devices]')
+  const beforeOther = calls
+  await page.evaluate(() => {
+    document.dispatchEvent(new Event('visibilitychange'))
+    window.dispatchEvent(new Event('pageshow'))
+  })
+  await page.waitForTimeout(350)
+  assert.equal(calls, beforeOther)
+  // 인증 만료 상태에서 복귀 시 메인화면 조회 비재개 (AC11)
+  await page.click('#step-nav [data-step=main]')
+  await page.route('**/api/monitor', route => route.fulfill({status:401}))
+  await page.locator('#signal-status').filter({hasText:/인증 필요/}).waitFor()
+  const beforeExpired = calls
+  await page.evaluate(() => {
+    document.dispatchEvent(new Event('visibilitychange'))
+    window.dispatchEvent(new Event('pageshow'))
+  })
+  await page.waitForTimeout(350)
+  assert.equal(calls, beforeExpired)
+})
+
+test('SPEC-008-AC17 SPEC-008-AC21 SPEC-008-AC22 SPEC-008-AC23 보정 안내·로컬 K 참고값·즉시 제거 및 화면별 계측', async t => {
+  const {page} = await createApp(t)
+  let micState = {status:'수신 중', rate:48000, readings:[{rms:-25,peak:-22,clips:0}], bands:Array(31).fill(-60), calibration:'확인 필요', seq:1, drops:0}
+  let calDetail = {UMIK:{name:'umik.txt', offset:119.5}}
+  let x32State = {status:'연결됨', names:['보컬'], channels:[-10], detail:{mix:'ON -5'}, gr:[-2]}
+  let usbState = {status:'수신 중', rate:48000, readings:[{rms:-18,peak:-10,clips:0},{rms:-18,peak:-10,clips:0}], seq:1, drops:0}
+  const seqQueue = [1, 1, 4, 2, 5]
+  let idx = 0
+  await page.route('**/api/calibration*', async route => {
+    const req = route.request()
+    if (req.method() === 'GET') return route.fulfill({json:calDetail})
+    const body = req.postDataJSON()
+    if (body.action === 'apply') {
+      calDetail = {UMIK:{name:'umik.txt', offset:body.offset}}
+      micState = {...micState, spl:[79,85,95], calibration:'보정 적용'}
+      return route.fulfill({json:{name:'umik.txt', offset:body.offset}})
+    }
+    if (body.action === 'register') {
+      calDetail = {UMIK:{name:body.name, offset:null}}
+      delete micState.spl
+      micState.calibration = '확인 필요'
+      return route.fulfill({json:{name:body.name, offset:null}})
+    }
+    calDetail = {}
+    delete micState.spl
+    micState.calibration = '미등록'
+    return route.fulfill({json:{name:null, offset:null}})
+  })
+  await page.route('**/api/monitor', route => {
+    const req = route.request().postDataJSON()
+    if (req.stop) return route.fulfill({json:{}})
+    const seq = seqQueue[Math.min(idx++, seqQueue.length - 1)]
+    return route.fulfill({json:{
+      x32:x32State,
+      usb:{...usbState, seq},
+      mic:{...micState, seq},
+    }})
+  })
+  await page.reload()
+  await page.waitForSelector('#cc-btn[data-auth-state=ok]')
+  await page.click('#next-step')
+  await page.selectOption('#mic', 'UMIK')
+  await page.getByLabel('CH 01 역할',{exact:true}).selectOption('리드 보컬')
+  await page.click('#step-nav [data-step=main]')
+  await page.click('#signal--2')
+  // AC22: 입력란은 비어 있고 직전 K만 참고값으로 표시, 자동 적용 금지
+  await page.locator('#cal-ref').filter({hasText:/119\.5 dB/}).waitFor()
+  assert.equal(await page.inputValue('#cal-offset'), '')
+  assert.match(await page.innerText('#live-detail'), /확인 필요 · 상대 측정/)
+  // 적용 후 재연결(spl 소멸) 시 보정 안내와 상세에서 이전 '보정 적용' 모두 제거 (AC21)
+  await page.fill('#cal-offset', '119.5')
+  await page.click('#cal-apply')
+  await page.locator('#cal-message').filter({hasText:'보정 적용'}).waitFor()
+  await page.locator('#live-detail').filter({hasText:/dBA/}).waitFor()
+  delete micState.spl
+  micState.calibration = '확인 필요'
+  await page.locator('#live-detail').filter({hasText:/확인 필요 · 상대 측정/}).waitFor()
+  assert.notEqual(await page.innerText('#cal-message'), '보정 적용')
+  // 제거 시 이전 K 참고값 숨김 (AC23)
+  await page.click('#cal-remove')
+  await page.locator('#cal-ref').waitFor({state:'hidden'})
+  assert.ok(await page.isHidden('#cal-ref'))
+  // 화면별 계측: 반복(1,1)·건너뜀(1->4)·역순(4->2)->복구(5) 확인 (3.6)
+  await page.waitForTimeout(1400)
+  const m = await page.evaluate(() => window.monitorMetrics())
+  assert.equal(m.usb.updates, 3)
+  assert.equal(m.usb.resets, 1)
+  assert.equal(m.usb.lastSeq, 5)
+  assert.ok(m.mic.splMissing >= 1)
+  // AC17: 선택 변경·신호 단절 시 이전 표시 즉시 제거
+  await page.click('#signal-1')
+  await page.locator('#live-detail').filter({hasText:/ON -5/}).waitFor()
+  x32State = {status:'응답 없음'}
+  await page.locator('#live-detail').filter({hasText:/확인 불가/}).waitFor()
 })

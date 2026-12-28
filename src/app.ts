@@ -259,6 +259,9 @@ window.onbeforeunload = (e) => {
 
 const monitor = initMonitor(inputs, editor, invalidateAuth)
 window.addEventListener('pageshow', updateSummaries)
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) updateSummaries()
+})
 ready = true
 setStep(currentStep)
 

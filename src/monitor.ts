@@ -16,6 +16,8 @@ type Audio = {
   width?: number
   delayed?: boolean
   peaks?: boolean[]
+  seq?: number
+  drops?: number
 }
 type Snapshot = {
   x32: {
@@ -190,6 +192,51 @@ export function initMonitor(inputs: InputsApi, editor: EditorApi, expired: () =>
   let settings = inputs.readSettings()
   const file = el('cal-file') as HTMLInputElement
   const offset = el('cal-offset') as HTMLInputElement
+  const setCalRef = (value?: number | null) => {
+    const ref = el('cal-ref')
+    ref.hidden = typeof value !== 'number'
+    ref.textContent = typeof value === 'number' ? '직전 검증 기준 오프셋 K 참고: ' + value + ' dB' : ''
+  }
+  type KindStat = { lastSeq: number; updates: number; lastAt: number; maxGapMs: number; drops: number; resets: number; splMissing: number }
+  const freshStat = (now: number): KindStat => ({ lastSeq: 0, updates: 0, lastAt: now, maxGapMs: 0, drops: 0, resets: 0, splMissing: 0 })
+  let metricsStarted = performance.now()
+  let stats = { usb: freshStat(metricsStarted), mic: freshStat(metricsStarted) }
+  const resetMetrics = () => {
+    metricsStarted = performance.now()
+    stats = { usb: freshStat(metricsStarted), mic: freshStat(metricsStarted) }
+  }
+  const recordMetrics = (data: Snapshot) => {
+    const now = performance.now()
+    for (const kind of ['usb', 'mic'] as const) {
+      const item = data[kind]
+      const s = stats[kind]
+      if (typeof item.drops === 'number') s.drops = Math.max(s.drops, item.drops)
+      if (typeof item.seq === 'number' && item.seq > 0) {
+        if (item.seq > s.lastSeq) {
+          s.maxGapMs = Math.max(s.maxGapMs, now - s.lastAt)
+          s.lastAt = now
+          s.lastSeq = item.seq
+          s.updates++
+          if (kind === 'mic' && !(Array.isArray(item.spl) && item.spl.length === 3)) s.splMissing++
+        } else if (item.seq < s.lastSeq) {
+          s.resets++
+        }
+      }
+    }
+  }
+  ;(window as unknown as { monitorMetrics?: (reset?: boolean) => unknown }).monitorMetrics = (reset = false) => {
+    if (reset) resetMetrics()
+    const now = performance.now()
+    const summary = (s: KindStat) => ({
+      updates: s.updates,
+      maxGapMs: Math.round(Math.max(s.maxGapMs, now - s.lastAt)),
+      lastSeq: s.lastSeq,
+      drops: s.drops,
+      resets: s.resets,
+      splMissing: s.splMissing,
+    })
+    return { elapsedMs: Math.round(now - metricsStarted), usb: summary(stats.usb), mic: summary(stats.mic) }
+  }
 
   function render(failure = '') {
     const x = latest?.x32
@@ -249,6 +296,8 @@ export function initMonitor(inputs: InputsApi, editor: EditorApi, expired: () =>
     el('live-routing').innerText = x?.routing?.join('\n') || 'Main LR · 방송 버스 · 무대 모니터 · FX 미감지'
     detail.replaceChildren()
     el('calibration').hidden = selected !== -2 || !local
+    if (!latest?.mic.spl && el('cal-message').textContent === '보정 적용')
+      el('cal-message').textContent = latest?.mic.calibration ?? ''
     if (selected >= 0) {
       desk(x ?? { status: '' }, selected)
       if (selected) {
@@ -327,6 +376,7 @@ export function initMonitor(inputs: InputsApi, editor: EditorApi, expired: () =>
       const data = await response.json()
       if (current !== request || selection !== selected) return
       latest = data
+      recordMetrics(data)
       render()
     } catch {
       if (current === request) {
@@ -351,6 +401,7 @@ export function initMonitor(inputs: InputsApi, editor: EditorApi, expired: () =>
       }).catch(() => {})
     view = identity = ''
     latest = undefined
+    resetMetrics()
   }
   window.addEventListener('pagehide', stop)
   window.addEventListener('resize', () => {
@@ -388,6 +439,7 @@ export function initMonitor(inputs: InputsApi, editor: EditorApi, expired: () =>
         if (view !== current) return
         if (!response.ok) throw Error(data.error)
         el('cal-name').textContent = data.name ?? '미등록'
+        setCalRef(data.offset)
         el('cal-message').textContent = action === 'apply' ? '보정 적용' : '미적용'
         offset.value = file.value = ''
       } catch (e) {
@@ -409,14 +461,21 @@ export function initMonitor(inputs: InputsApi, editor: EditorApi, expired: () =>
     settings = next
     offset.value = file.value = ''
     el('cal-name').textContent = el('cal-message').textContent = ''
+    setCalRef(null)
     if (role) {
       const started = view = newId('monitor')
+      resetMetrics()
       if (local)
-        void fetch('/api/calibration')
+        void fetch('/api/calibration?detail=1')
           .then(async (r) => {
             const data = await r.json()
-            if (view === started)
-              el('cal-name').textContent = r.ok ? (data[next.mic.device] ?? '미등록') : data.error
+            if (view === started) {
+              const item = data[next.mic.device]
+              const name = typeof item === 'string' ? item : item?.name
+              const savedOffset = typeof item === 'object' ? item?.offset : null
+              el('cal-name').textContent = r.ok ? (name ?? '미등록') : data.error
+              setCalRef(r.ok ? savedOffset : null)
+            }
           })
           .catch(() => {})
       void poll()
